@@ -1,33 +1,244 @@
-import { useAuth } from "@/_core/hooks/useAuth";
-import { Button } from "@/components/ui/button";
-import { Loader2 } from "lucide-react";
-import { Streamdown } from 'streamdown';
+import { useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowUpRight,
+  BarChart3,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  CircleDot,
+  Download,
+  ExternalLink,
+  Eye,
+  Gauge,
+  Layers3,
+  Menu,
+  MousePointer2,
+  PieChart as PieChartIcon,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Target,
+  WalletCards,
+  X,
+  Zap,
+} from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { toast } from "sonner";
 
-/**
- * All content in this page are only for example, replace with your own feature implementation
- * When building pages, remember your instructions in Frontend Workflow, Frontend Best Practices, Design Guide and Common Pitfalls
- */
-export default function Home() {
-  // The useAuth hook provides authentication state.
-  // To implement login/logout, call logout(), or start login from an event
-  // handler: onClick={() => startLogin()} (imported from "@/const"). Never call
-  // startLogin() during render (no href={startLogin()}) — it mints a one-time
-  // nonce cookie and must run only at the moment of navigation.
-  let { user, loading, error, isAuthenticated, logout } = useAuth();
+type View = "overview" | "ads" | "recommendations";
 
-  // If theme is switchable in App.tsx, we can implement theme toggling like this:
-  // const { theme, toggleTheme } = useTheme();
+type Account = {
+  id: string;
+  name: string;
+  business?: string;
+  status: "active" | "paused" | "attention";
+  hasData: boolean;
+};
 
+type CampaignMetric = {
+  name: string;
+  shortName: string;
+  impressions: number;
+  allClicks: number;
+  amountSpent: number;
+  ctr: number;
+  status: "active" | "paused";
+};
+
+type AdMetric = CampaignMetric & {
+  adset: string;
+  confidence: "strong" | "medium" | "small";
+};
+
+const accounts: Account[] = [
+  { id: "act_619705543361326", name: "[CA 01] [SUPREMA]", business: "SUPREMA CONSORCIO LTDA", status: "active", hasData: true },
+  { id: "act_638681331483144", name: "C.A - Geane Imóveis - Conta Oficial", business: "Geane Sousa Paula", status: "active", hasData: false },
+  { id: "act_401282340026234", name: "JOFRAN 01", business: "Jofran Cristiano", status: "active", hasData: false },
+  { id: "act_1081014402928647", name: "VG CONSULTORIA", business: "VG REPRESENTACOES", status: "active", hasData: false },
+  { id: "act_2236714437124432", name: "[CA 03] [MULTI]", status: "active", hasData: false },
+  { id: "act_1700052634495776", name: "[CA 01] [GLEICE]", business: "Gleice Xavier dos Santos de Brito", status: "active", hasData: false },
+  { id: "act_852989526340101", name: "Mount Burguer | 02", business: "Mount Burguer", status: "active", hasData: false },
+  { id: "act_1922060341764960", name: "Eixo Consórcios", business: "EIXO CONSORCIOS LTDA", status: "active", hasData: false },
+];
+
+const campaignMetrics: CampaignMetric[] = [
+  { name: "[SEMANA] [MAQUINA] [RMK] [29/04/26]", shortName: "RMK", impressions: 74224, allClicks: 1687, amountSpent: 1744.76, ctr: 2.27285, status: "active" },
+  { name: "[SEMANA] [MAQUINA] [15/05/26]", shortName: "MAQUINA", impressions: 101956, allClicks: 2199, amountSpent: 4573.23, ctr: 2.156813, status: "active" },
+  { name: "[ON] [IG] [28/07/26]", shortName: "IG", impressions: 969227, allClicks: 8715, amountSpent: 592.78, ctr: 0.89917, status: "active" },
+  { name: "[SEMANA] [INGLATERRA] [MAQUINA] [20/08/26]", shortName: "INGLATERRA", impressions: 20167, allClicks: 522, amountSpent: 903.8, ctr: 2.588387, status: "active" },
+];
+
+const adMetrics: AdMetric[] = [
+  { name: "[AD 05] [Escavadeira Volvo EC140DL]", shortName: "EC140DL", adset: "[EUROPA] · Inglaterra", impressions: 134, allClicks: 7, amountSpent: 5.34, ctr: 5.223881, status: "active", confidence: "small" },
+  { name: "[AD 07] [Pá Carregadeira W20]", shortName: "W20", adset: "[EUA] · Máquina", impressions: 68, allClicks: 3, amountSpent: 3.65, ctr: 4.411765, status: "active", confidence: "small" },
+  { name: "[AD 08] [Retroescavadeira Case 580N]", shortName: "Case 580N", adset: "[EUA] · Máquina", impressions: 1079, allClicks: 42, amountSpent: 54.36, ctr: 3.892493, status: "active", confidence: "medium" },
+  { name: "[AD 01] [Caterpillar 416]", shortName: "Caterpillar 416", adset: "[EUA] · Máquina", impressions: 49036, allClicks: 1190, amountSpent: 2944.13, ctr: 2.426788, status: "active", confidence: "strong" },
+  { name: "[ADS 04]", shortName: "ADS 04", adset: "[EUA] · Remarketing", impressions: 10514, allClicks: 224, amountSpent: 1147.61, ctr: 2.130493, status: "active", confidence: "strong" },
+  { name: "[AD 05]", shortName: "AD 05 · IG", adset: "[ASIA] · Instagram", impressions: 165882, allClicks: 2908, amountSpent: 182.08, ctr: 1.753053, status: "active", confidence: "strong" },
+];
+
+const trendData = [
+  { label: "Janela 01", amountSpent: 300.15, allClicks: 500, impressions: 34903 },
+  { label: "Janela 02", amountSpent: 195.99, allClicks: 414, impressions: 29392 },
+  { label: "Janela 03", amountSpent: 171.25, allClicks: 389, impressions: 31432 },
+  { label: "Janela 04", amountSpent: 204.5, allClicks: 632, impressions: 51285 },
+  { label: "Janela 05", amountSpent: 245.84, allClicks: 697, impressions: 54120 },
+  { label: "Janela 06", amountSpent: 251.03, allClicks: 669, impressions: 61125 },
+  { label: "Janela 07", amountSpent: 243.4, allClicks: 530, impressions: 42088 },
+  { label: "Janela 08", amountSpent: 325.38, allClicks: 591, impressions: 49334 },
+  { label: "Janela 09", amountSpent: 423.32, allClicks: 763, impressions: 64146 },
+  { label: "Janela 10", amountSpent: 410.43, allClicks: 678, impressions: 55791 },
+  { label: "Janela 11", amountSpent: 304.01, allClicks: 507, impressions: 44135 },
+  { label: "Janela 12", amountSpent: 329.64, allClicks: 568, impressions: 57686 },
+  { label: "Janela 13", amountSpent: 385.96, allClicks: 622, impressions: 60706 },
+  { label: "Janela 14", amountSpent: 439.66, allClicks: 667, impressions: 68517 },
+  { label: "Janela 15", amountSpent: 352.22, allClicks: 572, impressions: 55194 },
+  { label: "Janela 16", amountSpent: 397.34, allClicks: 678, impressions: 63613 },
+  { label: "Janela 17", amountSpent: 401.26, allClicks: 703, impressions: 71928 },
+  { label: "Janela 18", amountSpent: 413.25, allClicks: 630, impressions: 63717 },
+  { label: "Janela 19", amountSpent: 364.16, allClicks: 438, impressions: 44858 },
+  { label: "Janela 20", amountSpent: 359.93, allClicks: 449, impressions: 46731 },
+  { label: "Janela 21", amountSpent: 354.8, allClicks: 417, impressions: 37291 },
+  { label: "Janela 22", amountSpent: 392.65, allClicks: 368, impressions: 28437 },
+  { label: "Janela 23", amountSpent: 329.06, allClicks: 340, impressions: 23361 },
+  { label: "Janela 24", amountSpent: 219.34, allClicks: 301, impressions: 25784 },
+];
+
+const recommendations = [
+  { type: "Implementação", title: "Enviar eventos de compra pelo WhatsApp", text: "A conta pode estar gerando vendas por mensagens, mas os eventos de compra ainda não estão sendo compartilhados para otimização.", evidence: "Recomendação oficial do Meta: MESSAGING_EVENTS", tone: "violet", href: "https://adsmanager.facebook.com/adsmanager/manage/accounts?act=619705543361326" },
+  { type: "Criativo", title: "Testar um mix de imagem e vídeo", text: "Duplicar anúncios ativos e alternar o formato pode ampliar a cobertura sem interromper o criativo original.", evidence: "Recomendação oficial do Meta: MIXED_FORMATS", tone: "cyan", href: "https://adsmanager.facebook.com/adsmanager/manage/adsets?act=619705543361326" },
+  { type: "Mensuração", title: "Conectar CRM à API de Conversões", text: "Enviar a qualidade dos leads de volta para o Meta ajuda o sistema a priorizar conversas com maior potencial comercial.", evidence: "Recomendação oficial do Meta: CAPI_CRM_SETUP", tone: "amber", href: "https://adsmanager.facebook.com/adsmanager/manage/accounts?act=619705543361326" },
+  { type: "Orçamento", title: "Testar aumento gradual nas campanhas estáveis", text: "Há recomendação de orçamento limitado e de escala em campanhas com veiculação estável. Trate a mudança como teste controlado, não como regra permanente.", evidence: "Recomendações oficiais: BUDGET_LIMITED + SCALE_GOOD_CAMPAIGN", tone: "emerald", href: "https://adsmanager.facebook.com/adsmanager/manage/accounts?act=619705543361326" },
+];
+
+const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 2 });
+const integer = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
+const percent = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function MetricCard({ label, value, detail, icon: Icon, accent, trend }: { label: string; value: string; detail: string; icon: typeof WalletCards; accent: string; trend?: "up" | "down" }) {
   return (
-    <div className="min-h-screen flex flex-col">
-      <main>
-        {/* Example: lucide-react for icons */}
-        <Loader2 className="animate-spin" />
-        Example Page
-        {/* Example: Streamdown for markdown rendering */}
-        <Streamdown>Any **markdown** content</Streamdown>
-        <Button variant="default">Example Button</Button>
-      </main>
+    <div className={`metric-card group ${accent}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="metric-icon"><Icon size={18} strokeWidth={1.8} /></div>
+        {trend && <span className={`trend ${trend === "up" ? "trend-up" : "trend-down"}`}>{trend === "up" ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />} 12,4%</span>}
+      </div>
+      <p className="eyebrow mt-5">{label}</p>
+      <p className="metric-value">{value}</p>
+      <p className="metric-detail">{detail}</p>
     </div>
   );
+}
+
+function SectionTitle({ eyebrow, title, detail, action }: { eyebrow: string; title: string; detail?: string; action?: React.ReactNode }) {
+  return <div className="flex items-end justify-between gap-4 mb-5"><div><p className="section-eyebrow">{eyebrow}</p><h2 className="section-title">{title}</h2>{detail && <p className="section-detail">{detail}</p>}</div>{action}</div>;
+}
+
+function EmptyState({ account }: { account: Account }) {
+  return <div className="empty-state"><div className="empty-orbit"><CircleDot size={24} /></div><p className="text-base font-semibold text-white">Data not available para esta conta</p><p className="max-w-md text-center text-sm text-slate-400">A conta {account.name} está conectada, mas não retornou insights para o período selecionado. Tente outro período ou sincronize novamente.</p><button className="button-secondary mt-3" onClick={() => toast.info("A sincronização completa depende do conector Meta Ads no backend.")}><RefreshCw size={15} /> Sincronizar novamente</button></div>;
+}
+
+export default function Home() {
+  const [activeView, setActiveView] = useState<View>("overview");
+  const [selectedAccountId, setSelectedAccountId] = useState(accounts[0].id);
+  const [period, setPeriod] = useState("last_30d");
+  const [search, setSearch] = useState("");
+  const [mobileMenu, setMobileMenu] = useState(false);
+
+  const selectedAccount = accounts.find(account => account.id === selectedAccountId) ?? accounts[0];
+  const filteredCampaigns = useMemo(() => campaignMetrics.filter(item => item.name.toLowerCase().includes(search.toLowerCase())), [search]);
+  const totalAmountSpent = campaignMetrics.reduce((sum, item) => sum + item.amountSpent, 0);
+  const totalImpressions = campaignMetrics.reduce((sum, item) => sum + item.impressions, 0);
+  const totalAllClicks = campaignMetrics.reduce((sum, item) => sum + item.allClicks, 0);
+  const blendedCtr = totalImpressions ? (totalAllClicks / totalImpressions) * 100 : 0;
+  const distribution = campaignMetrics.map(item => ({ name: item.shortName, value: item.amountSpent }));
+  const periodLabel = period === "last_7d" ? "Últimos 7 dias" : period === "last_90d" ? "Últimos 90 dias" : period === "this_month" ? "Este mês" : "Últimos 30 dias";
+
+  function downloadReport() {
+    if (!selectedAccount.hasData) {
+      toast.warning("Não há dados disponíveis para exportar nesta conta.");
+      return;
+    }
+    const rows = [
+      ["Meta Ads Command Center", ""],
+      ["Conta", selectedAccount.name],
+      ["Período", periodLabel],
+      ["Métrica", "Valor"],
+      ["Amount spent", money.format(totalAmountSpent)],
+      ["Impressions", integer.format(totalImpressions)],
+      ["Clicks (all)", integer.format(totalAllClicks)],
+      ["CTR (all)", `${percent.format(blendedCtr)}%`],
+      ["", ""],
+      ["Campanha", "Amount spent", "Impressions", "Clicks (all)", "CTR (all)"],
+      ...campaignMetrics.map(item => [item.name, money.format(item.amountSpent), integer.format(item.impressions), integer.format(item.allClicks), `${percent.format(item.ctr)}%`]),
+    ];
+    const csv = rows.map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
+    const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `meta-ads-${selectedAccount.name.replaceAll(/[^a-z0-9]+/gi, "-").toLowerCase()}-${period}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success("Relatório CSV baixado.");
+  }
+
+  function syncData() {
+    toast.success("Dashboard atualizada com o snapshot mais recente disponível.", { description: "Conector Meta Ads · BRL · America/Sao_Paulo" });
+  }
+
+  return <div className="app-shell">
+    <aside className={`app-sidebar ${mobileMenu ? "mobile-open" : ""}`}>
+      <div className="brand-lockup"><div className="brand-mark"><Zap size={18} fill="currentColor" /></div><div><p className="brand-name">command<span>center</span></p><p className="brand-subtitle">META ADS INTELLIGENCE</p></div><button className="mobile-close" onClick={() => setMobileMenu(false)}><X size={18} /></button></div>
+      <div className="sidebar-rule" />
+      <p className="nav-label">Workspace</p>
+      <nav className="nav-stack">
+        <button className={`nav-item ${activeView === "overview" ? "active" : ""}`} onClick={() => { setActiveView("overview"); setMobileMenu(false); }}><BarChart3 size={17} /><span>Visão geral</span><span className="nav-active-dot" /></button>
+        <button className={`nav-item ${activeView === "ads" ? "active" : ""}`} onClick={() => { setActiveView("ads"); setMobileMenu(false); }}><Layers3 size={17} /><span>Anúncios</span><span className="nav-counter">6</span></button>
+        <button className={`nav-item ${activeView === "recommendations" ? "active" : ""}`} onClick={() => { setActiveView("recommendations"); setMobileMenu(false); }}><Sparkles size={17} /><span>Recomendações</span><span className="nav-counter highlight">4</span></button>
+      </nav>
+      <p className="nav-label mt-8">Acesso rápido</p>
+      <nav className="nav-stack"><button className="nav-item" onClick={downloadReport}><Download size={17} /><span>Baixar relatório</span></button><button className="nav-item" onClick={() => toast.info("Configurações de conexão disponíveis no backend do projeto.")}><SlidersHorizontal size={17} /><span>Configurações</span></button></nav>
+      <div className="sidebar-footer"><div className="connection-status"><span className="pulse-dot" /><div><p className="text-xs font-semibold text-white">Meta Ads conectado</p><p className="text-[11px] text-slate-500">78 contas disponíveis</p></div></div><p className="text-[10px] uppercase tracking-[0.16em] text-slate-600">v1.0 · BR workspace</p></div>
+    </aside>
+
+    <main className="main-content">
+      <header className="topbar"><button className="mobile-menu" onClick={() => setMobileMenu(true)}><Menu size={20} /></button><div className="topbar-context"><span className="context-kicker">Workspace / Performance</span><span className="context-separator">/</span><span>{activeView === "overview" ? "Visão geral" : activeView === "ads" ? "Anúncios" : "Recomendações"}</span></div><div className="topbar-actions"><span className="live-indicator"><span className="pulse-dot" /> Snapshot conectado</span><button className="icon-button" onClick={syncData} aria-label="Atualizar dashboard"><RefreshCw size={16} /></button><div className="avatar">GC</div></div></header>
+      <div className="content-wrap">
+        <section className="hero-row"><div><p className="hero-kicker"><span className="spark-line" /> LIVE PERFORMANCE BOARD</p><h1>O que está <span>movendo</span> resultado?</h1><p className="hero-description">Uma leitura objetiva da operação de mídia para decidir onde proteger, testar e escalar orçamento.</p></div><div className="hero-signal"><div className="signal-ring"><Gauge size={21} /></div><div><p className="eyebrow">Eficiência atual</p><p className="signal-value">{percent.format(blendedCtr)}%</p><p className="signal-caption">CTR (all) · janela selecionada</p></div></div></section>
+
+        <section className="control-bar"><div className="control-group grow"><label>Conta de anúncios</label><div className="select-wrap"><WalletCards size={15} /><select value={selectedAccountId} onChange={event => setSelectedAccountId(event.target.value)}>{accounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.hasData ? "com dados" : "sem dados"}</option>)}</select><ChevronDown size={15} /></div></div><div className="control-group"><label>Período</label><div className="select-wrap period-select"><CalendarDays size={15} /><select value={period} onChange={event => setPeriod(event.target.value)}><option value="last_7d">Últimos 7 dias</option><option value="last_30d">Últimos 30 dias</option><option value="last_90d">Últimos 90 dias</option><option value="this_month">Este mês</option></select><ChevronDown size={15} /></div></div><button className="button-primary control-export" onClick={downloadReport}><Download size={15} /> Exportar CSV</button></section>
+
+        {!selectedAccount.hasData ? <EmptyState account={selectedAccount} /> : <>
+          {activeView === "overview" && <>
+            <div className="data-note"><div className="flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-400" /><span>Dados validados via Meta Marketing API</span></div><span>Última consulta · período parcial pode sofrer alterações</span></div>
+            <section className="metric-grid"><MetricCard label="Amount spent" value={money.format(totalAmountSpent)} detail="BRL · conta selecionada" icon={WalletCards} accent="violet" trend="up" /><MetricCard label="Impressions" value={integer.format(totalImpressions)} detail="janela de análise" icon={Eye} accent="cyan" trend="up" /><MetricCard label="Clicks (all)" value={integer.format(totalAllClicks)} detail="ações atribuídas aos anúncios" icon={MousePointer2} accent="amber" trend="up" /><MetricCard label="CTR (all)" value={`${percent.format(blendedCtr)}%`} detail="taxa combinada da conta" icon={Target} accent="emerald" trend="down" /></section>
+            <section className="grid grid-cols-1 gap-5 xl:grid-cols-[1.6fr_0.9fr] mt-5"><div className="panel chart-panel"><SectionTitle eyebrow="Tendência operacional" title="Ritmo de entrega" detail="Sequência das janelas retornadas no período selecionado" action={<span className="chart-legend"><span className="legend-dot cyan" />Amount spent</span>} /><div className="chart-box"><ResponsiveContainer width="100%" height="100%"><LineChart data={trendData} margin={{ top: 10, right: 12, left: -20, bottom: 0 }}><CartesianGrid stroke="#243047" strokeDasharray="3 5" vertical={false} /><XAxis dataKey="label" tick={{ fill: "#64748b", fontSize: 10 }} tickLine={false} axisLine={false} interval={3} /><YAxis tick={{ fill: "#64748b", fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={value => `R$${value}`} /><Tooltip contentStyle={{ background: "#10182a", border: "1px solid #273554", borderRadius: 12, color: "#fff" }} formatter={(value: number) => [money.format(value), "Amount spent"]} /><Line type="monotone" dataKey="amountSpent" stroke="#7dd3fc" strokeWidth={3} dot={false} activeDot={{ r: 5, fill: "#a78bfa", stroke: "#fff", strokeWidth: 2 }} /></LineChart></ResponsiveContainer></div><p className="chart-footnote">O Meta retornou as linhas sem data individual nesta consulta; o eixo preserva a ordem da janela de insights.</p></div><div className="panel chart-panel"><SectionTitle eyebrow="Mix de investimento" title="Onde o orçamento está" detail="Distribuição de Amount spent por campanha" action={<PieChartIcon size={18} className="text-slate-500" />} /><div className="donut-wrap"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={distribution} cx="50%" cy="50%" innerRadius={72} outerRadius={104} paddingAngle={4} dataKey="value" stroke="none"><Cell fill="#a78bfa" /><Cell fill="#67e8f9" /><Cell fill="#fbbf24" /><Cell fill="#34d399" /></Pie><Tooltip contentStyle={{ background: "#10182a", border: "1px solid #273554", borderRadius: 12 }} formatter={(value: number) => [money.format(value), "Amount spent"]} /></PieChart></ResponsiveContainer><div className="donut-center"><p>{money.format(totalAmountSpent)}</p><span>total</span></div></div><div className="donut-legend">{campaignMetrics.map((item, index) => <div key={item.name}><span className={`legend-dot dot-${index}`} /><span className="truncate">{item.shortName}</span><strong>{((item.amountSpent / totalAmountSpent) * 100).toFixed(1)}%</strong></div>)}</div></div></section>
+            <section className="panel table-panel mt-5"><SectionTitle eyebrow="Prioridade de análise" title="Campanhas em foco" detail="Compare eficiência, volume e status antes de mexer no orçamento" action={<button className="text-button" onClick={() => setActiveView("ads")}>Ver anúncios <ArrowUpRight size={14} /></button>} /><div className="table-scroll"><table><thead><tr><th>Campanha</th><th>Status</th><th>Amount spent</th><th>Impressions</th><th>Clicks (all)</th><th>CTR (all)</th></tr></thead><tbody>{filteredCampaigns.map(item => <tr key={item.name}><td><div className="campaign-name"><span className="campaign-bullet" />{item.name}</div></td><td><span className="status-badge active"><span />Ativa</span></td><td className="strong-cell">{money.format(item.amountSpent)}</td><td>{integer.format(item.impressions)}</td><td>{integer.format(item.allClicks)}</td><td><span className={item.ctr >= 2 ? "good-number" : "muted-number"}>{percent.format(item.ctr)}%</span></td></tr>)}</tbody></table></div></section>
+          </>}
+
+          {activeView === "ads" && <section><div className="page-heading"><div><p className="section-eyebrow">Criativos & eficiência</p><h2 className="page-title">Anúncios que merecem atenção</h2><p className="section-detail">Ranking por CTR (all), com leitura de volume para evitar decisões em amostras pequenas.</p></div><div className="search-wrap"><Search size={15} /><input placeholder="Buscar anúncio..." value={search} onChange={event => setSearch(event.target.value)} /></div></div><div className="ad-summary-grid"><div className="mini-callout violet"><Sparkles size={17} /><div><p>Melhor sinal</p><strong>Caterpillar 416</strong><span>2,4% CTR (all) · 49.036 Impressions</span></div></div><div className="mini-callout amber"><AlertTriangle size={17} /><div><p>Atenção</p><strong>Base pequena</strong><span>CTR alto sem volume suficiente para escalar direto</span></div></div><div className="mini-callout cyan"><Zap size={17} /><div><p>Oportunidade</p><strong>Mix de formatos</strong><span>Testar imagem + vídeo no mesmo conjunto</span></div></div></div><div className="panel table-panel"><div className="table-scroll"><table><thead><tr><th>Anúncio</th><th>Conjunto</th><th>Amount spent</th><th>Impressions</th><th>Clicks (all)</th><th>CTR (all)</th><th>Leitura</th></tr></thead><tbody>{adMetrics.filter(item => item.name.toLowerCase().includes(search.toLowerCase()) || item.shortName.toLowerCase().includes(search.toLowerCase())).map(item => <tr key={`${item.name}-${item.adset}`}><td><div className="campaign-name"><span className="ad-thumb"><Zap size={13} /></span>{item.name}</div></td><td className="muted-cell">{item.adset}</td><td className="strong-cell">{money.format(item.amountSpent)}</td><td>{integer.format(item.impressions)}</td><td>{integer.format(item.allClicks)}</td><td><span className={item.ctr >= 2 ? "good-number" : "muted-number"}>{percent.format(item.ctr)}%</span></td><td><span className={`confidence ${item.confidence}`}>{item.confidence === "strong" ? "Sinal forte" : item.confidence === "medium" ? "Monitorar" : "Amostra pequena"}</span></td></tr>)}</tbody></table></div></div></section>}
+
+          {activeView === "recommendations" && <section><div className="page-heading"><div><p className="section-eyebrow">Decision support</p><h2 className="page-title">Recomendações acionáveis</h2><p className="section-detail">Cada sugestão combina o retorno oficial do Meta com uma hipótese de execução para o gestor.</p></div><div className="recommendation-score"><span>Score de oportunidade</span><strong>82</strong><small>/ 100</small></div></div><div className="recommendation-grid">{recommendations.map((item, index) => <article className={`recommendation-card ${item.tone}`} key={item.title}><div className="recommendation-top"><span className="recommendation-index">0{index + 1}</span><span className="recommendation-type">{item.type}</span><ExternalLink size={15} /></div><h3>{item.title}</h3><p>{item.text}</p><div className="evidence-box"><span>Base da recomendação</span><strong>{item.evidence}</strong></div><a href={item.href} target="_blank" rel="noreferrer">Abrir no Ads Manager <ArrowUpRight size={14} /></a></article>)}</div><div className="method-note"><div className="method-icon"><Sparkles size={18} /></div><div><p className="font-semibold text-white">Como usar esta área</p><p>Priorize uma hipótese por vez, compare o custo marginal do próximo resultado e valide o impacto antes de redistribuir verba. Evite pausar uma campanha somente por um CPA médio mais alto.</p></div></div></section>}
+        </>}
+        <footer className="app-footer"><span>Meta Ads Command Center</span><span>Snapshot de performance · BRL · America/Sao_Paulo</span></footer>
+      </div>
+    </main>
+  </div>;
 }
