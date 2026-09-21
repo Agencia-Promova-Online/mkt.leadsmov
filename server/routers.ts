@@ -1,12 +1,15 @@
 import { COOKIE_NAME } from "@shared/const";
+import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
-import { publicProcedure, router } from "./_core/trpc";
+import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { generateAiSummary, getConnectionStatus, getDashboard, listAccounts, syncAccount } from "./metaAds";
+import { createShareLink, listShareLinks, resolveShareLink, revokeShareLink } from "./shareLinksDb";
 
 const periodSchema = z.enum(["last_7d", "last_30d", "last_90d", "this_month"]);
 const dashboardInput = z.object({ accountId: z.string().min(1), period: periodSchema });
+const shareSettingsSchema = z.object({ showAds: z.boolean(), showRecommendations: z.boolean(), allowAccountSwitch: z.boolean() });
 
 export const appRouter = router({
   system: systemRouter,
@@ -26,6 +29,20 @@ export const appRouter = router({
     aiSummary: publicProcedure.input(dashboardInput).query(async ({ input }) => {
       const snapshot = await getDashboard(input.accountId, input.period);
       return { text: await generateAiSummary(snapshot), generatedAt: new Date().toISOString(), source: "built-in-llm" as const };
+    }),
+  }),
+  shareLinks: router({
+    list: protectedProcedure.query(({ ctx }) => listShareLinks(ctx.user.openId)),
+    create: protectedProcedure.input(z.object({ name: z.string().min(2).max(160), accountIds: z.array(z.string().min(1)).min(1), period: periodSchema, settings: shareSettingsSchema, expiresAt: z.string().datetime().nullable() })).mutation(async ({ ctx, input }) => { const accounts = await listAccounts(); const allowed = new Set(accounts.map(account => account.id)); if (input.accountIds.some(accountId => !allowed.has(accountId))) throw new TRPCError({ code: "BAD_REQUEST", message: "Uma ou mais contas selecionadas não estão disponíveis para este gestor." }); return createShareLink({ ...input, expiresAt: input.expiresAt ? new Date(input.expiresAt) : null, createdByOpenId: ctx.user.openId }); }),
+    revoke: protectedProcedure.input(z.object({ token: z.string().min(20) })).mutation(({ ctx, input }) => revokeShareLink(input.token, ctx.user.openId)),
+    publicView: publicProcedure.input(z.object({ token: z.string().min(20) })).query(async ({ input }) => {
+      const link = await resolveShareLink(input.token);
+      if (!link) throw new TRPCError({ code: "NOT_FOUND", message: "Este link não existe, expirou ou foi revogado." });
+      const available = new Set((await listAccounts()).map(account => account.id));
+      const scopedAccountIds = link.accountIds.filter(accountId => available.has(accountId));
+      if (!scopedAccountIds.length) throw new TRPCError({ code: "NOT_FOUND", message: "Nenhuma das contas autorizadas está disponível no momento." });
+      const snapshots = await Promise.all(scopedAccountIds.map(accountId => getDashboard(accountId, link.period)));
+      return { link: { ...link, accountIds: scopedAccountIds }, snapshots };
     }),
   }),
 });

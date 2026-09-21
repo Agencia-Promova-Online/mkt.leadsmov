@@ -8,6 +8,13 @@
       "when": 1790008788765,
       "tag": "0000_brief_raider",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1790013684046,
+      "tag": "0001_smiling_scorpion",
+      "breakpoints": true
     }
   ]
 }

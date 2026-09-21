@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
+import ShareLinksView from "./ShareLinksView";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -14,6 +15,7 @@ import {
   Eye,
   Gauge,
   Layers3,
+  Link2,
   Menu,
   MousePointer2,
   PieChart as PieChartIcon,
@@ -43,7 +45,7 @@ import {
 } from "recharts";
 import { toast } from "sonner";
 
-type View = "overview" | "ads" | "recommendations";
+type View = "overview" | "ads" | "recommendations" | "sharing";
 
 type Account = {
   id: string;
@@ -260,6 +262,7 @@ export default function Home() {
         <button className={`nav-item ${activeView === "overview" ? "active" : ""}`} onClick={() => { setActiveView("overview"); setMobileMenu(false); }}><BarChart3 size={17} /><span>Visão geral</span><span className="nav-active-dot" /></button>
         <button className={`nav-item ${activeView === "ads" ? "active" : ""}`} onClick={() => { setActiveView("ads"); setMobileMenu(false); }}><Layers3 size={17} /><span>Anúncios</span><span className="nav-counter">6</span></button>
         <button className={`nav-item ${activeView === "recommendations" ? "active" : ""}`} onClick={() => { setActiveView("recommendations"); setMobileMenu(false); }}><Sparkles size={17} /><span>Recomendações</span><span className="nav-counter highlight">4</span></button>
+        <button className={`nav-item ${activeView === "sharing" ? "active" : ""}`} onClick={() => { setActiveView("sharing"); setMobileMenu(false); }}><Link2 size={17} /><span>Links de clientes</span></button>
       </nav>
       <p className="nav-label mt-8">Acesso rápido</p>
       <nav className="nav-stack"><button className="nav-item" onClick={downloadPdf}><Download size={17} /><span>Baixar PDF</span></button><button className="nav-item" onClick={() => toast.info("Configurações de conexão disponíveis no backend do projeto.")}><SlidersHorizontal size={17} /><span>Configurações</span></button></nav>
@@ -267,13 +270,13 @@ export default function Home() {
     </aside>
 
     <main className="main-content">
-      <header className="topbar"><button className="mobile-menu" onClick={() => setMobileMenu(true)}><Menu size={20} /></button><div className="topbar-context"><span className="context-kicker">Workspace / Performance</span><span className="context-separator">/</span><span>{activeView === "overview" ? "Visão geral" : activeView === "ads" ? "Anúncios" : "Recomendações"}</span></div><div className="topbar-actions"><span className="live-indicator"><span className="pulse-dot" /> {statusQuery.data?.state === "live" ? "Meta API conectada" : statusQuery.data?.state === "error" ? "Erro de conexão" : "Snapshot local"}</span><button className="icon-button" onClick={syncData} aria-label="Atualizar dashboard"><RefreshCw size={16} /></button><div className="avatar">GC</div></div></header>
+      <header className="topbar"><button className="mobile-menu" onClick={() => setMobileMenu(true)}><Menu size={20} /></button><div className="topbar-context"><span className="context-kicker">Workspace / Performance</span><span className="context-separator">/</span><span>{activeView === "overview" ? "Visão geral" : activeView === "ads" ? "Anúncios" : activeView === "recommendations" ? "Recomendações" : "Links de clientes"}</span></div><div className="topbar-actions"><span className="live-indicator"><span className="pulse-dot" /> {statusQuery.data?.state === "live" ? "Meta API conectada" : statusQuery.data?.state === "error" ? "Erro de conexão" : "Snapshot local"}</span><button className="icon-button" onClick={syncData} aria-label="Atualizar dashboard"><RefreshCw size={16} /></button><div className="avatar">GC</div></div></header>
       <div className="content-wrap">
         <section className="hero-row"><div><p className="hero-kicker"><span className="spark-line" /> LIVE PERFORMANCE BOARD</p><h1>O que está <span>movendo</span> resultado?</h1><p className="hero-description">Uma leitura objetiva da operação de mídia para decidir onde proteger, testar e escalar orçamento.</p></div><div className="hero-signal"><div className="signal-ring"><Gauge size={21} /></div><div><p className="eyebrow">Eficiência atual</p><p className="signal-value">{percent.format(blendedCtr)}%</p><p className="signal-caption">CTR (all) · janela selecionada</p></div></div></section>
 
         <section className="control-bar"><div className="control-group grow"><label>Conta de anúncios</label><div className="select-wrap"><WalletCards size={15} /><select value={selectedAccountId} onChange={event => setSelectedAccountId(event.target.value)}>{availableAccounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.hasData ? "com dados" : "sem dados"}</option>)}</select><ChevronDown size={15} /></div></div><div className="control-group"><label>Período</label><div className="select-wrap period-select"><CalendarDays size={15} /><select value={period} onChange={event => setPeriod(event.target.value as "last_7d" | "last_30d" | "last_90d" | "this_month")}><option value="last_7d">Últimos 7 dias</option><option value="last_30d">Últimos 30 dias</option><option value="last_90d">Últimos 90 dias</option><option value="this_month">Este mês</option></select><ChevronDown size={15} /></div></div><button className="button-secondary logo-upload"><Sparkles size={15} /> {clientLogo ? "Logomarca adicionada" : "Adicionar logo"}<input type="file" accept="image/png,image/jpeg,image/svg+xml" onChange={handleLogoUpload} /></button><button className="button-primary control-export" onClick={downloadReport}><Download size={15} /> CSV</button><button className="button-secondary" onClick={downloadPdf}><Download size={15} /> PDF</button></section>
 
-        {!hasData ? <EmptyState account={selectedAccount} onSync={syncData} /> : <>
+        {activeView === "sharing" ? <ShareLinksView /> : !hasData ? <EmptyState account={selectedAccount} onSync={syncData} /> : <>
           {activeView === "overview" && <>
             <div className="data-note"><div className="flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-400" /><span>{snapshot?.source === "meta_graph_api" ? "Dados atualizados via Meta Graph API" : "Dados exibidos via snapshot local"}</span></div><span>{statusQuery.data?.lastSyncedAt ? `Última sincronização · ${new Date(statusQuery.data.lastSyncedAt).toLocaleString("pt-BR")}` : "Aguardando primeira sincronização"}{statusQuery.data?.lastWebhookAt ? ` · Webhook ${new Date(statusQuery.data.lastWebhookAt).toLocaleString("pt-BR")}` : ""}</span></div>
             <section className="metric-grid"><MetricCard label="Amount spent" value={money.format(totalAmountSpent)} detail="BRL · conta selecionada" icon={WalletCards} accent="violet" trend="up" /><MetricCard label="Impressions" value={integer.format(totalImpressions)} detail="janela de análise" icon={Eye} accent="cyan" trend="up" /><MetricCard label="Clicks (all)" value={integer.format(totalAllClicks)} detail="ações atribuídas aos anúncios" icon={MousePointer2} accent="amber" trend="up" /><MetricCard label="CTR (all)" value={`${percent.format(blendedCtr)}%`} detail="taxa combinada da conta" icon={Target} accent="emerald" trend="down" /><MetricCard label="Resultados" value={metricText(totalResults, integer.format)} detail="retornado pela API" icon={CheckCircle2} accent="violet" /><MetricCard label="Custo por Resultado" value={metricText(costPerResult, money.format)} detail="N/A quando não há resultados" icon={WalletCards} accent="amber" /><MetricCard label="ROAS" value={metricText(blendedRoas, value => `${value.toFixed(2)}x`)} detail="retornado pela API" icon={Gauge} accent="cyan" /></section>
