@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { trpc } from "@/lib/trpc";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -60,11 +61,17 @@ type CampaignMetric = {
   amountSpent: number;
   ctr: number;
   status: "active" | "paused";
+  results?: number | null;
+  costPerResult?: number | null;
+  roas?: number | null;
 };
 
 type AdMetric = CampaignMetric & {
   adset: string;
   confidence: "strong" | "medium" | "small";
+  results?: number | null;
+  costPerResult?: number | null;
+  roas?: number | null;
 };
 
 const accounts: Account[] = [
@@ -150,28 +157,42 @@ function SectionTitle({ eyebrow, title, detail, action }: { eyebrow: string; tit
   return <div className="flex items-end justify-between gap-4 mb-5"><div><p className="section-eyebrow">{eyebrow}</p><h2 className="section-title">{title}</h2>{detail && <p className="section-detail">{detail}</p>}</div>{action}</div>;
 }
 
-function EmptyState({ account }: { account: Account }) {
-  return <div className="empty-state"><div className="empty-orbit"><CircleDot size={24} /></div><p className="text-base font-semibold text-white">Data not available para esta conta</p><p className="max-w-md text-center text-sm text-slate-400">A conta {account.name} está conectada, mas não retornou insights para o período selecionado. Tente outro período ou sincronize novamente.</p><button className="button-secondary mt-3" onClick={() => toast.info("A sincronização completa depende do conector Meta Ads no backend.")}><RefreshCw size={15} /> Sincronizar novamente</button></div>;
+function EmptyState({ account, onSync }: { account: Account; onSync: () => void }) {
+  return <div className="empty-state"><div className="empty-orbit"><CircleDot size={24} /></div><p className="text-base font-semibold text-white">Data not available para esta conta</p><p className="max-w-md text-center text-sm text-slate-400">A conta {account.name} está conectada, mas não retornou insights para o período selecionado. Tente outro período ou sincronize novamente.</p><button className="button-secondary mt-3" onClick={onSync}><RefreshCw size={15} /> Sincronizar novamente</button></div>;
 }
 
 export default function Home() {
   const [activeView, setActiveView] = useState<View>("overview");
   const [selectedAccountId, setSelectedAccountId] = useState(accounts[0].id);
-  const [period, setPeriod] = useState("last_30d");
+  const [period, setPeriod] = useState<"last_7d" | "last_30d" | "last_90d" | "this_month">("last_30d");
   const [search, setSearch] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
-
-  const selectedAccount = accounts.find(account => account.id === selectedAccountId) ?? accounts[0];
-  const filteredCampaigns = useMemo(() => campaignMetrics.filter(item => item.name.toLowerCase().includes(search.toLowerCase())), [search]);
-  const totalAmountSpent = campaignMetrics.reduce((sum, item) => sum + item.amountSpent, 0);
-  const totalImpressions = campaignMetrics.reduce((sum, item) => sum + item.impressions, 0);
-  const totalAllClicks = campaignMetrics.reduce((sum, item) => sum + item.allClicks, 0);
+  const [clientLogo, setClientLogo] = useState<string | null>(null);
+  const accountQuery = trpc.meta.accounts.useQuery();
+  const selectedAccount = accountQuery.data?.find(account => account.id === selectedAccountId) ?? accounts.find(account => account.id === selectedAccountId) ?? accounts[0];
+  const dashboardQuery = trpc.meta.dashboard.useQuery({ accountId: selectedAccount.id, period });
+  const aiSummaryQuery = trpc.meta.aiSummary.useQuery({ accountId: selectedAccount.id, period }, { enabled: activeView === "recommendations" && Boolean(dashboardQuery.data?.hasData) });
+  const syncMutation = trpc.meta.sync.useMutation({ onSuccess: () => { dashboardQuery.refetch(); aiSummaryQuery.refetch(); toast.success("Sincronização concluída", { description: `${selectedAccount.name} · ${periodLabel}` }); }, onError: () => toast.error("Não foi possível sincronizar esta conta agora.") });
+  const snapshot = dashboardQuery.data;
+  const activeCampaigns = snapshot?.campaigns?.length ? snapshot.campaigns : campaignMetrics;
+  const activeAds = snapshot?.ads ?? (snapshot ? [] : adMetrics);
+  const hasData = snapshot?.hasData ?? selectedAccount.hasData;
+  const filteredCampaigns = useMemo(() => activeCampaigns.filter(item => item.name.toLowerCase().includes(search.toLowerCase())), [activeCampaigns, search]);
+  const totalAmountSpent = activeCampaigns.reduce((sum, item) => sum + item.amountSpent, 0);
+  const totalImpressions = activeCampaigns.reduce((sum, item) => sum + item.impressions, 0);
+  const totalAllClicks = activeCampaigns.reduce((sum, item) => sum + item.allClicks, 0);
+  const hasResults = activeCampaigns.some(item => item.results !== null && item.results !== undefined);
+  const totalResults = hasResults ? activeCampaigns.reduce((sum, item) => sum + (item.results ?? 0), 0) : null;
+  const costPerResult = totalResults ? totalAmountSpent / totalResults : null;
+  const roasValues = activeCampaigns.map(item => item.roas).filter((value): value is number => typeof value === "number");
+  const blendedRoas = roasValues.length ? roasValues.reduce((sum, value) => sum + value, 0) / roasValues.length : null;
   const blendedCtr = totalImpressions ? (totalAllClicks / totalImpressions) * 100 : 0;
-  const distribution = campaignMetrics.map(item => ({ name: item.shortName, value: item.amountSpent }));
-  const periodLabel = period === "last_7d" ? "Últimos 7 dias" : period === "last_90d" ? "Últimos 90 dias" : period === "this_month" ? "Este mês" : "Últimos 30 dias";
+  const distribution = activeCampaigns.map(item => ({ name: item.shortName, value: item.amountSpent }));
+  const periodLabel = snapshot?.periodLabel ?? (period === "last_7d" ? "Últimos 7 dias" : period === "last_90d" ? "Últimos 90 dias" : period === "this_month" ? "Este mês" : "Últimos 30 dias");
+  const metricText = (value: number | null | undefined, formatter: (value: number) => string) => value === null || value === undefined ? "N/A" : formatter(value);
 
   function downloadReport() {
-    if (!selectedAccount.hasData) {
+    if (!hasData) {
       toast.warning("Não há dados disponíveis para exportar nesta conta.");
       return;
     }
@@ -185,8 +206,8 @@ export default function Home() {
       ["Clicks (all)", integer.format(totalAllClicks)],
       ["CTR (all)", `${percent.format(blendedCtr)}%`],
       ["", ""],
-      ["Campanha", "Amount spent", "Impressions", "Clicks (all)", "CTR (all)"],
-      ...campaignMetrics.map(item => [item.name, money.format(item.amountSpent), integer.format(item.impressions), integer.format(item.allClicks), `${percent.format(item.ctr)}%`]),
+      ["Campanha", "Amount spent", "Impressions", "Clicks (all)", "CTR (all)", "Resultados", "Custo por Resultado", "ROAS"],
+      ...activeCampaigns.map(item => [item.name, money.format(item.amountSpent), integer.format(item.impressions), integer.format(item.allClicks), `${percent.format(item.ctr)}%`, metricText(item.results, integer.format), metricText(item.costPerResult, money.format), metricText(item.roas, value => `${value.toFixed(2)}x`)]),
     ];
     const csv = rows.map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
     const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
@@ -200,7 +221,28 @@ export default function Home() {
   }
 
   function syncData() {
-    toast.success("Dashboard atualizada com o snapshot mais recente disponível.", { description: "Conector Meta Ads · BRL · America/Sao_Paulo" });
+    syncMutation.mutate({ accountId: selectedAccount.id, period });
+  }
+
+  function handleLogoUpload(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setClientLogo(typeof reader.result === "string" ? reader.result : null);
+    reader.readAsDataURL(file);
+  }
+
+  function downloadPdf() {
+    if (!hasData) { toast.warning("Não há dados disponíveis para exportar nesta conta."); return; }
+    const logo = clientLogo ? `<img src="${clientLogo}" style="max-height:58px;max-width:220px;object-fit:contain;margin-bottom:16px" />` : `<div style="font-size:20px;font-weight:700;margin-bottom:18px;color:#111827">Meta Ads Command Center</div>`;
+    const rows = activeCampaigns.map(item => `<tr><td>${item.name}</td><td>${money.format(item.amountSpent)}</td><td>${integer.format(item.impressions)}</td><td>${integer.format(item.allClicks)}</td><td>${percent.format(item.ctr)}%</td><td>${metricText(item.results, integer.format)}</td><td>${metricText(item.costPerResult, money.format)}</td><td>${metricText(item.roas, value => `${value.toFixed(2)}x`)}</td></tr>`).join("");
+    const printWindow = window.open("", "_blank", "width=1100,height=800");
+    if (!printWindow) { toast.error("Permita pop-ups para gerar o PDF."); return; }
+    printWindow.document.write(`<html><head><title>Relatório Meta Ads · ${selectedAccount.name}</title><style>body{font-family:Arial,sans-serif;color:#111827;padding:36px}h1{font-size:28px;margin:0 0 5px}p{color:#64748b;font-size:12px}.meta{display:flex;gap:28px;margin:22px 0}.kpi{padding:13px 16px;background:#f1f5f9;border-radius:10px}.kpi b{display:block;font-size:18px;color:#111827;margin-top:4px}table{width:100%;border-collapse:collapse;margin-top:24px;font-size:10px}th{text-align:left;background:#0f172a;color:white;padding:10px}td{border-bottom:1px solid #e2e8f0;padding:10px}small{color:#64748b}</style></head><body>${logo}<h1>Relatório de performance</h1><p>${selectedAccount.name} · ${periodLabel} · ${snapshot?.partial ? "Dados parciais e sujeitos a alteração" : ""}</p><div class="meta"><div class="kpi">Amount spent<b>${money.format(totalAmountSpent)}</b></div><div class="kpi">Impressions<b>${integer.format(totalImpressions)}</b></div><div class="kpi">Clicks (all)<b>${integer.format(totalAllClicks)}</b></div><div class="kpi">Resultados<b>${metricText(totalResults, integer.format)}</b></div><div class="kpi">ROAS<b>${metricText(blendedRoas, value => `${value.toFixed(2)}x`)}</b></div></div><table><thead><tr><th>Campanha</th><th>Amount spent</th><th>Impressions</th><th>Clicks (all)</th><th>CTR (all)</th><th>Resultados</th><th>Custo por Resultado</th><th>ROAS</th></tr></thead><tbody>${rows}</tbody></table><p style="margin-top:30px">Gerado pelo Meta Ads Command Center · Métricas não retornadas pela API aparecem como N/A.</p></body></html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
+    toast.success("Relatório pronto para salvar em PDF.");
   }
 
   return <div className="app-shell">
@@ -214,7 +256,7 @@ export default function Home() {
         <button className={`nav-item ${activeView === "recommendations" ? "active" : ""}`} onClick={() => { setActiveView("recommendations"); setMobileMenu(false); }}><Sparkles size={17} /><span>Recomendações</span><span className="nav-counter highlight">4</span></button>
       </nav>
       <p className="nav-label mt-8">Acesso rápido</p>
-      <nav className="nav-stack"><button className="nav-item" onClick={downloadReport}><Download size={17} /><span>Baixar relatório</span></button><button className="nav-item" onClick={() => toast.info("Configurações de conexão disponíveis no backend do projeto.")}><SlidersHorizontal size={17} /><span>Configurações</span></button></nav>
+      <nav className="nav-stack"><button className="nav-item" onClick={downloadPdf}><Download size={17} /><span>Baixar PDF</span></button><button className="nav-item" onClick={() => toast.info("Configurações de conexão disponíveis no backend do projeto.")}><SlidersHorizontal size={17} /><span>Configurações</span></button></nav>
       <div className="sidebar-footer"><div className="connection-status"><span className="pulse-dot" /><div><p className="text-xs font-semibold text-white">Meta Ads conectado</p><p className="text-[11px] text-slate-500">78 contas disponíveis</p></div></div><p className="text-[10px] uppercase tracking-[0.16em] text-slate-600">v1.0 · BR workspace</p></div>
     </aside>
 
@@ -223,19 +265,19 @@ export default function Home() {
       <div className="content-wrap">
         <section className="hero-row"><div><p className="hero-kicker"><span className="spark-line" /> LIVE PERFORMANCE BOARD</p><h1>O que está <span>movendo</span> resultado?</h1><p className="hero-description">Uma leitura objetiva da operação de mídia para decidir onde proteger, testar e escalar orçamento.</p></div><div className="hero-signal"><div className="signal-ring"><Gauge size={21} /></div><div><p className="eyebrow">Eficiência atual</p><p className="signal-value">{percent.format(blendedCtr)}%</p><p className="signal-caption">CTR (all) · janela selecionada</p></div></div></section>
 
-        <section className="control-bar"><div className="control-group grow"><label>Conta de anúncios</label><div className="select-wrap"><WalletCards size={15} /><select value={selectedAccountId} onChange={event => setSelectedAccountId(event.target.value)}>{accounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.hasData ? "com dados" : "sem dados"}</option>)}</select><ChevronDown size={15} /></div></div><div className="control-group"><label>Período</label><div className="select-wrap period-select"><CalendarDays size={15} /><select value={period} onChange={event => setPeriod(event.target.value)}><option value="last_7d">Últimos 7 dias</option><option value="last_30d">Últimos 30 dias</option><option value="last_90d">Últimos 90 dias</option><option value="this_month">Este mês</option></select><ChevronDown size={15} /></div></div><button className="button-primary control-export" onClick={downloadReport}><Download size={15} /> Exportar CSV</button></section>
+        <section className="control-bar"><div className="control-group grow"><label>Conta de anúncios</label><div className="select-wrap"><WalletCards size={15} /><select value={selectedAccountId} onChange={event => setSelectedAccountId(event.target.value)}>{accounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.hasData ? "com dados" : "sem dados"}</option>)}</select><ChevronDown size={15} /></div></div><div className="control-group"><label>Período</label><div className="select-wrap period-select"><CalendarDays size={15} /><select value={period} onChange={event => setPeriod(event.target.value as "last_7d" | "last_30d" | "last_90d" | "this_month")}><option value="last_7d">Últimos 7 dias</option><option value="last_30d">Últimos 30 dias</option><option value="last_90d">Últimos 90 dias</option><option value="this_month">Este mês</option></select><ChevronDown size={15} /></div></div><button className="button-secondary logo-upload"><Sparkles size={15} /> {clientLogo ? "Logomarca adicionada" : "Adicionar logo"}<input type="file" accept="image/png,image/jpeg,image/svg+xml" onChange={handleLogoUpload} /></button><button className="button-primary control-export" onClick={downloadReport}><Download size={15} /> CSV</button><button className="button-secondary" onClick={downloadPdf}><Download size={15} /> PDF</button></section>
 
-        {!selectedAccount.hasData ? <EmptyState account={selectedAccount} /> : <>
+        {!hasData ? <EmptyState account={selectedAccount} onSync={syncData} /> : <>
           {activeView === "overview" && <>
             <div className="data-note"><div className="flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-400" /><span>Dados validados via Meta Marketing API</span></div><span>Última consulta · período parcial pode sofrer alterações</span></div>
-            <section className="metric-grid"><MetricCard label="Amount spent" value={money.format(totalAmountSpent)} detail="BRL · conta selecionada" icon={WalletCards} accent="violet" trend="up" /><MetricCard label="Impressions" value={integer.format(totalImpressions)} detail="janela de análise" icon={Eye} accent="cyan" trend="up" /><MetricCard label="Clicks (all)" value={integer.format(totalAllClicks)} detail="ações atribuídas aos anúncios" icon={MousePointer2} accent="amber" trend="up" /><MetricCard label="CTR (all)" value={`${percent.format(blendedCtr)}%`} detail="taxa combinada da conta" icon={Target} accent="emerald" trend="down" /></section>
+            <section className="metric-grid"><MetricCard label="Amount spent" value={money.format(totalAmountSpent)} detail="BRL · conta selecionada" icon={WalletCards} accent="violet" trend="up" /><MetricCard label="Impressions" value={integer.format(totalImpressions)} detail="janela de análise" icon={Eye} accent="cyan" trend="up" /><MetricCard label="Clicks (all)" value={integer.format(totalAllClicks)} detail="ações atribuídas aos anúncios" icon={MousePointer2} accent="amber" trend="up" /><MetricCard label="CTR (all)" value={`${percent.format(blendedCtr)}%`} detail="taxa combinada da conta" icon={Target} accent="emerald" trend="down" /><MetricCard label="Resultados" value={metricText(totalResults, integer.format)} detail="retornado pela API" icon={CheckCircle2} accent="violet" /><MetricCard label="Custo por Resultado" value={metricText(costPerResult, money.format)} detail="N/A quando não há resultados" icon={WalletCards} accent="amber" /><MetricCard label="ROAS" value={metricText(blendedRoas, value => `${value.toFixed(2)}x`)} detail="retornado pela API" icon={Gauge} accent="cyan" /></section>
             <section className="grid grid-cols-1 gap-5 xl:grid-cols-[1.6fr_0.9fr] mt-5"><div className="panel chart-panel"><SectionTitle eyebrow="Tendência operacional" title="Ritmo de entrega" detail="Sequência das janelas retornadas no período selecionado" action={<span className="chart-legend"><span className="legend-dot cyan" />Amount spent</span>} /><div className="chart-box"><ResponsiveContainer width="100%" height="100%"><LineChart data={trendData} margin={{ top: 10, right: 12, left: -20, bottom: 0 }}><CartesianGrid stroke="#243047" strokeDasharray="3 5" vertical={false} /><XAxis dataKey="label" tick={{ fill: "#64748b", fontSize: 10 }} tickLine={false} axisLine={false} interval={3} /><YAxis tick={{ fill: "#64748b", fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={value => `R$${value}`} /><Tooltip contentStyle={{ background: "#10182a", border: "1px solid #273554", borderRadius: 12, color: "#fff" }} formatter={(value: number) => [money.format(value), "Amount spent"]} /><Line type="monotone" dataKey="amountSpent" stroke="#7dd3fc" strokeWidth={3} dot={false} activeDot={{ r: 5, fill: "#a78bfa", stroke: "#fff", strokeWidth: 2 }} /></LineChart></ResponsiveContainer></div><p className="chart-footnote">O Meta retornou as linhas sem data individual nesta consulta; o eixo preserva a ordem da janela de insights.</p></div><div className="panel chart-panel"><SectionTitle eyebrow="Mix de investimento" title="Onde o orçamento está" detail="Distribuição de Amount spent por campanha" action={<PieChartIcon size={18} className="text-slate-500" />} /><div className="donut-wrap"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={distribution} cx="50%" cy="50%" innerRadius={72} outerRadius={104} paddingAngle={4} dataKey="value" stroke="none"><Cell fill="#a78bfa" /><Cell fill="#67e8f9" /><Cell fill="#fbbf24" /><Cell fill="#34d399" /></Pie><Tooltip contentStyle={{ background: "#10182a", border: "1px solid #273554", borderRadius: 12 }} formatter={(value: number) => [money.format(value), "Amount spent"]} /></PieChart></ResponsiveContainer><div className="donut-center"><p>{money.format(totalAmountSpent)}</p><span>total</span></div></div><div className="donut-legend">{campaignMetrics.map((item, index) => <div key={item.name}><span className={`legend-dot dot-${index}`} /><span className="truncate">{item.shortName}</span><strong>{((item.amountSpent / totalAmountSpent) * 100).toFixed(1)}%</strong></div>)}</div></div></section>
-            <section className="panel table-panel mt-5"><SectionTitle eyebrow="Prioridade de análise" title="Campanhas em foco" detail="Compare eficiência, volume e status antes de mexer no orçamento" action={<button className="text-button" onClick={() => setActiveView("ads")}>Ver anúncios <ArrowUpRight size={14} /></button>} /><div className="table-scroll"><table><thead><tr><th>Campanha</th><th>Status</th><th>Amount spent</th><th>Impressions</th><th>Clicks (all)</th><th>CTR (all)</th></tr></thead><tbody>{filteredCampaigns.map(item => <tr key={item.name}><td><div className="campaign-name"><span className="campaign-bullet" />{item.name}</div></td><td><span className="status-badge active"><span />Ativa</span></td><td className="strong-cell">{money.format(item.amountSpent)}</td><td>{integer.format(item.impressions)}</td><td>{integer.format(item.allClicks)}</td><td><span className={item.ctr >= 2 ? "good-number" : "muted-number"}>{percent.format(item.ctr)}%</span></td></tr>)}</tbody></table></div></section>
+            <section className="panel table-panel mt-5"><SectionTitle eyebrow="Prioridade de análise" title="Campanhas em foco" detail="Compare eficiência, volume e status antes de mexer no orçamento" action={<button className="text-button" onClick={() => setActiveView("ads")}>Ver anúncios <ArrowUpRight size={14} /></button>} /><div className="table-scroll"><table><thead><tr><th>Campanha</th><th>Status</th><th>Amount spent</th><th>Impressions</th><th>Clicks (all)</th><th>CTR (all)</th><th>Resultados</th><th>Custo por Resultado</th><th>ROAS</th></tr></thead><tbody>{filteredCampaigns.map(item => <tr key={item.name}><td><div className="campaign-name"><span className="campaign-bullet" />{item.name}</div></td><td><span className="status-badge active"><span />Ativa</span></td><td className="strong-cell">{money.format(item.amountSpent)}</td><td>{integer.format(item.impressions)}</td><td>{integer.format(item.allClicks)}</td><td><span className={item.ctr >= 2 ? "good-number" : "muted-number"}>{percent.format(item.ctr)}%</span></td><td>{metricText(item.results, integer.format)}</td><td>{metricText(item.costPerResult, money.format)}</td><td>{metricText(item.roas, value => `${value.toFixed(2)}x`)}</td></tr>)}</tbody></table></div></section>
           </>}
 
-          {activeView === "ads" && <section><div className="page-heading"><div><p className="section-eyebrow">Criativos & eficiência</p><h2 className="page-title">Anúncios que merecem atenção</h2><p className="section-detail">Ranking por CTR (all), com leitura de volume para evitar decisões em amostras pequenas.</p></div><div className="search-wrap"><Search size={15} /><input placeholder="Buscar anúncio..." value={search} onChange={event => setSearch(event.target.value)} /></div></div><div className="ad-summary-grid"><div className="mini-callout violet"><Sparkles size={17} /><div><p>Melhor sinal</p><strong>Caterpillar 416</strong><span>2,4% CTR (all) · 49.036 Impressions</span></div></div><div className="mini-callout amber"><AlertTriangle size={17} /><div><p>Atenção</p><strong>Base pequena</strong><span>CTR alto sem volume suficiente para escalar direto</span></div></div><div className="mini-callout cyan"><Zap size={17} /><div><p>Oportunidade</p><strong>Mix de formatos</strong><span>Testar imagem + vídeo no mesmo conjunto</span></div></div></div><div className="panel table-panel"><div className="table-scroll"><table><thead><tr><th>Anúncio</th><th>Conjunto</th><th>Amount spent</th><th>Impressions</th><th>Clicks (all)</th><th>CTR (all)</th><th>Leitura</th></tr></thead><tbody>{adMetrics.filter(item => item.name.toLowerCase().includes(search.toLowerCase()) || item.shortName.toLowerCase().includes(search.toLowerCase())).map(item => <tr key={`${item.name}-${item.adset}`}><td><div className="campaign-name"><span className="ad-thumb"><Zap size={13} /></span>{item.name}</div></td><td className="muted-cell">{item.adset}</td><td className="strong-cell">{money.format(item.amountSpent)}</td><td>{integer.format(item.impressions)}</td><td>{integer.format(item.allClicks)}</td><td><span className={item.ctr >= 2 ? "good-number" : "muted-number"}>{percent.format(item.ctr)}%</span></td><td><span className={`confidence ${item.confidence}`}>{item.confidence === "strong" ? "Sinal forte" : item.confidence === "medium" ? "Monitorar" : "Amostra pequena"}</span></td></tr>)}</tbody></table></div></div></section>}
+          {activeView === "ads" && <section><div className="page-heading"><div><p className="section-eyebrow">Criativos & eficiência</p><h2 className="page-title">Anúncios que merecem atenção</h2><p className="section-detail">Ranking por CTR (all), com leitura de volume para evitar decisões em amostras pequenas.</p></div><div className="search-wrap"><Search size={15} /><input placeholder="Buscar anúncio..." value={search} onChange={event => setSearch(event.target.value)} /></div></div><div className="ad-summary-grid"><div className="mini-callout violet"><Sparkles size={17} /><div><p>Melhor sinal</p><strong>Caterpillar 416</strong><span>2,4% CTR (all) · 49.036 Impressions</span></div></div><div className="mini-callout amber"><AlertTriangle size={17} /><div><p>Atenção</p><strong>Base pequena</strong><span>CTR alto sem volume suficiente para escalar direto</span></div></div><div className="mini-callout cyan"><Zap size={17} /><div><p>Oportunidade</p><strong>Mix de formatos</strong><span>Testar imagem + vídeo no mesmo conjunto</span></div></div></div><div className="panel table-panel"><div className="table-scroll"><table><thead><tr><th>Anúncio</th><th>Conjunto</th><th>Amount spent</th><th>Impressions</th><th>Clicks (all)</th><th>CTR (all)</th><th>Resultados</th><th>ROAS</th><th>Leitura</th></tr></thead><tbody>{activeAds.filter(item => item.name.toLowerCase().includes(search.toLowerCase()) || item.shortName.toLowerCase().includes(search.toLowerCase())).map(item => <tr key={`${item.name}-${item.adset}`}><td><div className="campaign-name"><span className="ad-thumb"><Zap size={13} /></span>{item.name}</div></td><td className="muted-cell">{item.adset}</td><td className="strong-cell">{money.format(item.amountSpent)}</td><td>{integer.format(item.impressions)}</td><td>{integer.format(item.allClicks)}</td><td><span className={item.ctr >= 2 ? "good-number" : "muted-number"}>{percent.format(item.ctr)}%</span></td><td>{metricText(item.results, integer.format)}</td><td>{metricText(item.roas, value => `${value.toFixed(2)}x`)}</td><td><span className={`confidence ${item.confidence}`}>{item.confidence === "strong" ? "Sinal forte" : item.confidence === "medium" ? "Monitorar" : "Amostra pequena"}</span></td></tr>)}</tbody></table></div></div></section>}
 
-          {activeView === "recommendations" && <section><div className="page-heading"><div><p className="section-eyebrow">Decision support</p><h2 className="page-title">Recomendações acionáveis</h2><p className="section-detail">Cada sugestão combina o retorno oficial do Meta com uma hipótese de execução para o gestor.</p></div><div className="recommendation-score"><span>Score de oportunidade</span><strong>82</strong><small>/ 100</small></div></div><div className="recommendation-grid">{recommendations.map((item, index) => <article className={`recommendation-card ${item.tone}`} key={item.title}><div className="recommendation-top"><span className="recommendation-index">0{index + 1}</span><span className="recommendation-type">{item.type}</span><ExternalLink size={15} /></div><h3>{item.title}</h3><p>{item.text}</p><div className="evidence-box"><span>Base da recomendação</span><strong>{item.evidence}</strong></div><a href={item.href} target="_blank" rel="noreferrer">Abrir no Ads Manager <ArrowUpRight size={14} /></a></article>)}</div><div className="method-note"><div className="method-icon"><Sparkles size={18} /></div><div><p className="font-semibold text-white">Como usar esta área</p><p>Priorize uma hipótese por vez, compare o custo marginal do próximo resultado e valide o impacto antes de redistribuir verba. Evite pausar uma campanha somente por um CPA médio mais alto.</p></div></div></section>}
+          {activeView === "recommendations" && <section><div className="page-heading"><div><p className="section-eyebrow">Decision support</p><h2 className="page-title">Recomendações acionáveis</h2><p className="section-detail">Cada sugestão combina o retorno oficial do Meta com uma hipótese de execução para o gestor.</p></div><div className="recommendation-score"><span>Score de oportunidade</span><strong>82</strong><small>/ 100</small></div></div><div className="ai-summary-panel"><div className="ai-summary-header"><div className="method-icon"><Sparkles size={18} /></div><div><p className="section-eyebrow">Resumo automático</p><h3>Leitura para o cliente</h3></div><span className="ai-badge">IA · gpt-5-mini</span></div><div className="ai-summary-text">{aiSummaryQuery.isLoading ? "Gerando uma leitura simples dos dados..." : (aiSummaryQuery.data?.text ?? "O resumo de IA ficará disponível após a primeira sincronização.")}</div><p className="ai-disclaimer">O resumo usa somente métricas retornadas pela API. Resultados, Custo por Resultado e ROAS aparecem como N/A quando não são enviados pelo Meta.</p></div><div className="recommendation-grid">{recommendations.map((item, index) => <article className={`recommendation-card ${item.tone}`} key={item.title}><div className="recommendation-top"><span className="recommendation-index">0{index + 1}</span><span className="recommendation-type">{item.type}</span><ExternalLink size={15} /></div><h3>{item.title}</h3><p>{item.text}</p><div className="evidence-box"><span>Base da recomendação</span><strong>{item.evidence}</strong></div><a href={item.href} target="_blank" rel="noreferrer">Abrir no Ads Manager <ArrowUpRight size={14} /></a></article>)}</div><div className="method-note"><div className="method-icon"><Sparkles size={18} /></div><div><p className="font-semibold text-white">Como usar esta área</p><p>Priorize uma hipótese por vez, compare o custo marginal do próximo resultado e valide o impacto antes de redistribuir verba. Evite pausar uma campanha somente por um Custo por Resultado médio mais alto.</p></div></div></section>}
         </>}
         <footer className="app-footer"><span>Meta Ads Command Center</span><span>Snapshot de performance · BRL · America/Sao_Paulo</span></footer>
       </div>

@@ -1,28 +1,32 @@
 import { COOKIE_NAME } from "@shared/const";
+import { z } from "zod";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
+import { generateAiSummary, getDashboard, listAccounts, syncAccount } from "./metaAds";
+
+const periodSchema = z.enum(["last_7d", "last_30d", "last_90d", "this_month"]);
+const dashboardInput = z.object({ accountId: z.string().min(1), period: periodSchema });
 
 export const appRouter = router({
-    // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
-      return {
-        success: true,
-      } as const;
+      return { success: true } as const;
     }),
   }),
-
-  // TODO: add feature routers here, e.g.
-  // todo: router({
-  //   list: protectedProcedure.query(({ ctx }) =>
-  //     db.getUserTodos(ctx.user.id)
-  //   ),
-  // }),
+  meta: router({
+    accounts: publicProcedure.query(() => listAccounts()),
+    dashboard: publicProcedure.input(dashboardInput).query(({ input }) => getDashboard(input.accountId, input.period)),
+    sync: publicProcedure.input(dashboardInput).mutation(({ input }) => syncAccount(input.accountId, input.period)),
+    aiSummary: publicProcedure.input(dashboardInput).query(async ({ input }) => {
+      const snapshot = getDashboard(input.accountId, input.period);
+      return { text: await generateAiSummary(snapshot), generatedAt: new Date().toISOString(), source: "built-in-llm" as const };
+    }),
+  }),
 });
 
 export type AppRouter = typeof appRouter;
