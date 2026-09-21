@@ -12,6 +12,15 @@ export const users = mysqlTable("users", {
   lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
 });
 
+export const metaApiSettings = mysqlTable("meta_api_settings", {
+  id: int("id").primaryKey(),
+  encryptedAccessToken: text("encryptedAccessToken"),
+  tokenLast4: varchar("tokenLast4", { length: 8 }),
+  updatedByOpenId: varchar("updatedByOpenId", { length: 64 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
 export const shareLinks = mysqlTable("share_links", {
   id: int("id").autoincrement().primaryKey(),
   token: varchar("token", { length: 96 }).notNull().unique(),
@@ -32,3 +41,5 @@ export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 export type ShareLink = typeof shareLinks.$inferSelect;
 export type InsertShareLink = typeof shareLinks.$inferInsert;
+export type MetaApiSettings = typeof metaApiSettings.$inferSelect;
+export type InsertMetaApiSettings = typeof metaApiSettings.$inferInsert;

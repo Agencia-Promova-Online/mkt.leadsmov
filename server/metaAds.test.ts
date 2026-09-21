@@ -42,8 +42,8 @@ describe("meta dashboard backend", () => {
     if (empty.source === "snapshot") expect(empty.hasData).toBe(false);
   }, 30000);
 
-  it("reports a clear connection state", () => {
-    const status = getConnectionStatus();
+  it("reports a clear connection state", async () => {
+    const status = await getConnectionStatus();
     expect(["snapshot", "live", "error"]).toContain(status.state);
     expect(typeof status.configured).toBe("boolean");
   });

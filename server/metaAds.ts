@@ -1,5 +1,6 @@
 import { invokeLLM, listLLMModels } from "./_core/llm";
 import { ENV } from "./_core/env";
+import { getStoredMetaAccessToken } from "./metaSettings";
 
 export type Period = "last_7d" | "last_30d" | "last_90d" | "this_month" | "custom";
 export type DateRange = { since: string; until: string };
@@ -106,7 +107,6 @@ const fallbackTrend = [300.15, 195.99, 171.25, 204.5, 245.84, 251.03, 243.4, 325
 const labels: Record<Period, string> = { last_7d: "Últimos 7 dias", last_30d: "Últimos 30 dias", last_90d: "Últimos 90 dias", this_month: "Este mês", custom: "Período personalizado" };
 
 const runtime = { accounts: null as MetaAccount[] | null, snapshots: new Map<string, DashboardSnapshot>(), lastSyncAt: null as string | null, lastWebhookAt: null as string | null, lastError: null as string | null };
-const hasLiveCredentials = () => Boolean(ENV.metaAccessToken);
 const apiVersion = ENV.metaGraphApiVersion || "v26.0";
 const accountPath = (id: string) => id.startsWith("act_") ? id : `act_${id}`;
 
@@ -130,9 +130,10 @@ function mapMetric(row: GraphInsight, level: "campaign" | "ad"): MetaCampaign | 
 }
 
 async function graphRequest<T>(path: string, params: Record<string, string | number | undefined> = {}): Promise<T> {
-  if (!ENV.metaAccessToken) throw new Error("META_ACCESS_TOKEN não configurado");
+  const accessToken = await getStoredMetaAccessToken();
+  if (!accessToken) throw new Error("Token Meta não configurado em Configurações");
   const url = new URL(`https://graph.facebook.com/${apiVersion}/${path.replace(/^\//, "")}`);
-  Object.entries({ ...params, access_token: ENV.metaAccessToken }).forEach(([key, value]) => { if (value !== undefined) url.searchParams.set(key, String(value)); });
+  Object.entries({ ...params, access_token: accessToken }).forEach(([key, value]) => { if (value !== undefined) url.searchParams.set(key, String(value)); });
   const response = await fetch(url);
   const body = await response.json() as T & { error?: { message?: string } };
   if (!response.ok || body.error) throw new Error(body.error?.message ?? `Meta Graph API respondeu ${response.status}`);
@@ -168,7 +169,7 @@ async function loadLiveAccounts() {
 }
 
 export async function listAccounts() {
-  if (!hasLiveCredentials()) return snapshotAccounts;
+  if (!(await getStoredMetaAccessToken())) return snapshotAccounts;
   try { return await loadLiveAccounts(); } catch (error) { runtime.lastError = error instanceof Error ? error.message : "Erro ao listar contas"; return runtime.accounts ?? snapshotAccounts; }
 }
 
@@ -184,21 +185,21 @@ async function liveDashboard(account: MetaAccount, period: Period, dateRange?: D
 export async function getDashboard(accountId: string, period: Period, forceRefresh = false, dateRange?: DateRange): Promise<DashboardSnapshot> {
   if (period === "custom" && !validateDateRange(dateRange)) throw new Error("Informe um intervalo personalizado válido.");
   const account = (runtime.accounts ?? snapshotAccounts).find(item => item.id === accountId) ?? snapshotAccounts.find(item => item.id === accountId) ?? snapshotAccounts[0];
-  if (hasLiveCredentials()) {
+  if (await getStoredMetaAccessToken()) {
     const cached = runtime.snapshots.get(`${account.id}:${periodKey(period, dateRange)}`);
     if (!forceRefresh && cached) return { ...cached, lastWebhookAt: runtime.lastWebhookAt };
     try { return await liveDashboard(account, period, dateRange); } catch (error) { runtime.lastError = error instanceof Error ? error.message : "Erro na Meta Graph API"; }
   }
   const hasData = account.id === snapshotAccounts[0].id;
   const fallbackPeriod: Exclude<Period, "custom"> = period === "custom" ? "last_30d" : period;
-  const snapshot: DashboardSnapshot = { accountId: account.id, accountName: account.name, currency: account.currency, period, periodLabel: rangeLabel(period, dateRange), dateRange, partial: true, source: "snapshot", connection: runtime.lastError ? "error" : "snapshot", connectionMessage: hasLiveCredentials() ? `Falha na Meta Graph API: ${runtime.lastError}` : "Snapshot local — configure META_ACCESS_TOKEN para dados live", hasData, lastSyncedAt: runtime.lastSyncAt, lastWebhookAt: runtime.lastWebhookAt, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken), campaigns: hasData ? campaignsByPeriod[fallbackPeriod] : [], ads: hasData && fallbackPeriod === "last_30d" ? snapshotAds : [], trend: hasData ? fallbackTrend : [] };
+  const snapshot: DashboardSnapshot = { accountId: account.id, accountName: account.name, currency: account.currency, period, periodLabel: rangeLabel(period, dateRange), dateRange, partial: true, source: "snapshot", connection: runtime.lastError ? "error" : "snapshot", connectionMessage: (await getStoredMetaAccessToken()) ? `Falha na Meta Graph API: ${runtime.lastError}` : "Snapshot local — configure META_ACCESS_TOKEN para dados live", hasData, lastSyncedAt: runtime.lastSyncAt, lastWebhookAt: runtime.lastWebhookAt, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken), campaigns: hasData ? campaignsByPeriod[fallbackPeriod] : [], ads: hasData && fallbackPeriod === "last_30d" ? snapshotAds : [], trend: hasData ? fallbackTrend : [] };
   runtime.snapshots.set(`${account.id}:${periodKey(period, dateRange)}`, snapshot); return snapshot;
 }
 
-export async function syncAccount(accountId: string, period: Period, dateRange?: DateRange) { if (hasLiveCredentials()) await listAccounts(); return getDashboard(accountId, period, true, dateRange); }
+export async function syncAccount(accountId: string, period: Period, dateRange?: DateRange) { if (await getStoredMetaAccessToken()) await listAccounts(); return getDashboard(accountId, period, true, dateRange); }
 export function markWebhookReceived() { runtime.lastWebhookAt = new Date().toISOString(); runtime.snapshots.clear(); }
 export function getMetaWebhookVerifyToken() { return ENV.metaWebhookVerifyToken; }
-export function getConnectionStatus() { return { configured: hasLiveCredentials(), state: runtime.lastError ? "error" as const : hasLiveCredentials() ? "live" as const : "snapshot" as const, lastSyncedAt: runtime.lastSyncAt, lastWebhookAt: runtime.lastWebhookAt, lastError: runtime.lastError, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken) }; }
+export async function getConnectionStatus() { const configured = Boolean(await getStoredMetaAccessToken()); return { configured, state: runtime.lastError ? "error" as const : configured ? "live" as const : "snapshot" as const, lastSyncedAt: runtime.lastSyncAt, lastWebhookAt: runtime.lastWebhookAt, lastError: runtime.lastError, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken) }; }
 
 export async function generateAiSummary(snapshot: DashboardSnapshot) {
   if (!snapshot.hasData) return "Não há dados disponíveis para esta conta e período. Selecione um período sincronizado ou atualize a conexão com o Meta Ads.";

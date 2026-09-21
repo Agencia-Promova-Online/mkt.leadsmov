@@ -6,6 +6,7 @@ import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { generateAiSummary, getConnectionStatus, getDashboard, listAccounts, syncAccount } from "./metaAds";
 import { createShareLink, listShareLinks, resolveShareLink, revokeShareLink } from "./shareLinksDb";
+import { getMetaSettingsSummary, saveMetaAccessToken } from "./metaSettings";
 
 const periodSchema = z.enum(["last_7d", "last_30d", "last_90d", "this_month", "custom"]);
 const dateRangeSchema = z.object({ since: z.string().date(), until: z.string().date() });
@@ -30,6 +31,10 @@ export const appRouter = router({
     aiSummary: publicProcedure.input(dashboardInput).query(async ({ input }) => {
       const snapshot = await getDashboard(input.accountId, input.period, false, input.dateRange ?? undefined);
       return { text: await generateAiSummary(snapshot), generatedAt: new Date().toISOString(), source: "built-in-llm" as const };
+    }),
+    settings: router({
+      get: protectedProcedure.query(() => getMetaSettingsSummary()),
+      saveToken: protectedProcedure.input(z.object({ token: z.string().min(20).max(4096) })).mutation(({ ctx, input }) => saveMetaAccessToken(input.token, ctx.user.openId)),
     }),
   }),
   shareLinks: router({

@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { ENV } from "./_core/env";
+import { getStoredMetaAccessToken } from "./metaSettings";
 import { getDashboard, listAccounts } from "./metaAds";
 
 describe("Meta Graph API credentials", () => {
   it("authenticates against the lightweight /me endpoint without exposing the token", async () => {
-    expect(ENV.metaAccessToken).toBeTruthy();
+    const accessToken = await getStoredMetaAccessToken();
+    expect(accessToken).toBeTruthy();
     const version = ENV.metaGraphApiVersion || "v26.0";
     const url = new URL(`https://graph.facebook.com/${version}/me`);
     url.searchParams.set("fields", "id");
-    url.searchParams.set("access_token", ENV.metaAccessToken);
+    url.searchParams.set("access_token", accessToken);
     const response = await fetch(url);
     const body = await response.json() as { id?: string; error?: { message?: string } };
     expect(response.ok, body.error?.message ?? `Meta returned ${response.status}`).toBe(true);
