@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
-import { generateAiSummary, getConnectionStatus, getDashboard, listAccounts, syncAccount } from "./metaAds";
+import { aggregateSnapshots, generateAiSummary, getAllDashboards, getConnectionStatus, getDashboard, listAccounts, syncAccount } from "./metaAds";
 import { createShareLink, listShareLinks, resolveShareLink, revokeShareLink } from "./shareLinksDb";
 import { getMetaSettingsSummary, saveMetaAccessToken } from "./metaSettings";
 
@@ -26,8 +26,8 @@ export const appRouter = router({
   meta: router({
     accounts: publicProcedure.query(() => listAccounts()),
     status: publicProcedure.query(() => getConnectionStatus()),
-    dashboard: publicProcedure.input(dashboardInput).query(({ input }) => getDashboard(input.accountId, input.period, false, input.dateRange ?? undefined)),
-    sync: publicProcedure.input(dashboardInput).mutation(({ input }) => syncAccount(input.accountId, input.period, input.dateRange ?? undefined)),
+    dashboard: publicProcedure.input(dashboardInput).query(({ input }) => input.accountId === "__all__" ? getAllDashboards(input.period, input.dateRange ?? undefined) : getDashboard(input.accountId, input.period, false, input.dateRange ?? undefined)),
+    sync: publicProcedure.input(dashboardInput).mutation(({ input }) => input.accountId === "__all__" ? getAllDashboards(input.period, input.dateRange ?? undefined, true) : syncAccount(input.accountId, input.period, input.dateRange ?? undefined)),
     aiSummary: publicProcedure.input(dashboardInput).query(async ({ input }) => {
       const snapshot = await getDashboard(input.accountId, input.period, false, input.dateRange ?? undefined);
       return { text: await generateAiSummary(snapshot), generatedAt: new Date().toISOString(), source: "built-in-llm" as const };
@@ -50,7 +50,8 @@ export const appRouter = router({
       const scopedAccountIds = link.accountIds.filter(accountId => available.has(accountId));
       if (!scopedAccountIds.length) throw new TRPCError({ code: "NOT_FOUND", message: "Nenhuma das contas autorizadas está disponível no momento." });
       const snapshots = await Promise.all(scopedAccountIds.map(accountId => getDashboard(accountId, effectivePeriod, false, effectiveRange)));
-      return { link: { ...link, accountIds: scopedAccountIds, period: effectivePeriod, customSince: effectiveRange?.since ?? null, customUntil: effectiveRange?.until ?? null }, snapshots };
+      const allSnapshot = aggregateSnapshots(snapshots, effectivePeriod, effectiveRange);
+      return { link: { ...link, accountIds: scopedAccountIds, period: effectivePeriod, customSince: effectiveRange?.since ?? null, customUntil: effectiveRange?.until ?? null }, snapshots, allSnapshot };
     }),
   }),
 });

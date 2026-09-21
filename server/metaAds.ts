@@ -182,6 +182,58 @@ async function liveDashboard(account: MetaAccount, period: Period, dateRange?: D
   runtime.snapshots.set(`${account.id}:${periodKey(period, dateRange)}`, snapshot); return snapshot;
 }
 
+export function aggregateSnapshots(snapshots: DashboardSnapshot[], period: Period, dateRange?: DateRange, accountName = "Todas as contas"): DashboardSnapshot {
+  const campaignMap = new Map<string, MetaCampaign>();
+  const adMap = new Map<string, MetaAd>();
+  const trendMap = new Map<string, { label: string; amountSpent: number; allClicks: number; impressions: number }>();
+  for (const snapshot of snapshots) {
+    for (const item of snapshot.campaigns) {
+      const key = item.id || item.name;
+      const current = campaignMap.get(key);
+      if (!current) campaignMap.set(key, { ...item });
+      else {
+        const results = current.results !== null && item.results !== null ? (current.results ?? 0) + (item.results ?? 0) : null;
+        const spend = current.amountSpent + item.amountSpent;
+        const impressions = current.impressions + item.impressions;
+        const clicks = current.allClicks + item.allClicks;
+        campaignMap.set(key, { ...current, impressions, allClicks: clicks, amountSpent: spend, ctr: impressions ? clicks / impressions * 100 : 0, results, costPerResult: results ? spend / results : null, roas: current.roas !== null && item.roas !== null ? (current.roas ?? 0) + (item.roas ?? 0) : null });
+      }
+    }
+    for (const item of snapshot.ads) {
+      const key = item.id || `${item.name}:${item.adset}`;
+      const current = adMap.get(key);
+      if (!current) adMap.set(key, { ...item });
+      else {
+        const results = current.results !== null && item.results !== null ? (current.results ?? 0) + (item.results ?? 0) : null;
+        const spend = current.amountSpent + item.amountSpent;
+        const impressions = current.impressions + item.impressions;
+        const clicks = current.allClicks + item.allClicks;
+        adMap.set(key, { ...current, impressions, allClicks: clicks, amountSpent: spend, ctr: impressions ? clicks / impressions * 100 : 0, results, costPerResult: results ? spend / results : null, roas: current.roas !== null && item.roas !== null ? (current.roas ?? 0) + (item.roas ?? 0) : null });
+      }
+    }
+    for (const point of snapshot.trend) {
+      const current = trendMap.get(point.label);
+      if (current) { current.amountSpent += point.amountSpent; current.allClicks += point.allClicks; current.impressions += point.impressions; }
+      else trendMap.set(point.label, { ...point });
+    }
+  }
+  const latest = snapshots.map(item => item.lastSyncedAt).filter(Boolean).sort().at(-1) ?? null;
+  const live = snapshots.some(item => item.source === "meta_graph_api");
+  const hasData = snapshots.some(item => item.hasData);
+  return { accountId: "__all__", accountName, currency: "BRL", period, periodLabel: rangeLabel(period, dateRange), dateRange, partial: true, source: live ? "meta_graph_api" : "snapshot", connection: live ? "live" : "snapshot", connectionMessage: live ? "Conectado à Meta Graph API" : "Snapshot local", hasData, lastSyncedAt: latest, lastWebhookAt: runtime.lastWebhookAt, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken), campaigns: Array.from(campaignMap.values()), ads: Array.from(adMap.values()), trend: Array.from(trendMap.values()) };
+}
+
+export async function getAllDashboards(period: Period, dateRange?: DateRange, forceRefresh = false) {
+  if (period === "custom" && !validateDateRange(dateRange)) throw new Error("Informe um intervalo personalizado válido.");
+  const available = await listAccounts();
+  const snapshots: DashboardSnapshot[] = [];
+  for (let index = 0; index < available.length; index += 6) {
+    const batch = available.slice(index, index + 6);
+    snapshots.push(...await Promise.all(batch.map(account => getDashboard(account.id, period, forceRefresh, dateRange))));
+  }
+  return aggregateSnapshots(snapshots, period, dateRange);
+}
+
 export async function getDashboard(accountId: string, period: Period, forceRefresh = false, dateRange?: DateRange): Promise<DashboardSnapshot> {
   if (period === "custom" && !validateDateRange(dateRange)) throw new Error("Informe um intervalo personalizado válido.");
   const account = (runtime.accounts ?? snapshotAccounts).find(item => item.id === accountId) ?? snapshotAccounts.find(item => item.id === accountId) ?? snapshotAccounts[0];

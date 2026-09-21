@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getConnectionStatus, getDashboard, listAccounts } from "./metaAds";
+import { aggregateSnapshots, getConnectionStatus, getDashboard, listAccounts } from "./metaAds";
 
 describe("meta dashboard backend", () => {
   it("returns period-specific snapshots in live mode or deterministic snapshots in fallback mode", async () => {
@@ -40,6 +40,17 @@ describe("meta dashboard backend", () => {
     const empty = await getDashboard("act_638681331483144", "last_30d");
     expect(empty.campaigns).toBeInstanceOf(Array);
     if (empty.source === "snapshot") expect(empty.hasData).toBe(false);
+  }, 30000);
+
+  it("aggregates multiple account snapshots into Todas as contas", async () => {
+    const first = await getDashboard("act_619705543361326", "last_30d");
+    const second = await getDashboard("act_638681331483144", "last_30d");
+    const aggregate = aggregateSnapshots([first, second], "last_30d");
+    expect(aggregate.accountId).toBe("__all__");
+    expect(aggregate.accountName).toBe("Todas as contas");
+    expect(aggregate.periodLabel).toBe("Últimos 30 dias");
+    expect(aggregate.campaigns).toBeInstanceOf(Array);
+    expect(aggregate.campaigns.reduce((sum, item) => sum + item.amountSpent, 0)).toBeGreaterThanOrEqual(0);
   }, 30000);
 
   it("reports a clear connection state", async () => {
