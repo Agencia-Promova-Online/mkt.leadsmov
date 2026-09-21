@@ -341,3 +341,12 @@
   .shared-account-selector label { color: #71829a; font-size: 9px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
   @media (max-width: 560px) { .account-search-menu { width: calc(100vw - 34px); } .shared-account-selector { max-width: 100%; } }
 }
+
+@layer components {
+  .account-picker-search { display: flex; align-items: center; gap: 8px; height: 35px; margin: 0 0 8px; padding: 0 10px; border: 1px solid #293c5b; border-radius: 8px; color: #7e90aa; background: #0a1322; }
+  .account-picker-search:focus-within { border-color: #8fe6ff; color: #b7efff; }
+  .account-picker-search input { min-width: 0; flex: 1; border: 0; outline: 0; color: #e4edf9; background: transparent; font-size: 11px; }
+  .account-picker-search input::placeholder { color: #667993; }
+  .account-picker-search small { color: #60738e; font-size: 9px; white-space: nowrap; }
+  .account-picker-empty { padding: 28px 12px; color: #70829d; font-size: 11px; text-align: center; }
+}
