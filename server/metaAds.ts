@@ -1,6 +1,8 @@
 import { invokeLLM, listLLMModels } from "./_core/llm";
+import { ENV } from "./_core/env";
 
 export type Period = "last_7d" | "last_30d" | "last_90d" | "this_month";
+export type ConnectionState = "live" | "snapshot" | "error";
 
 export type MetaAccount = {
   id: string;
@@ -15,6 +17,7 @@ export type MetaAccount = {
 export type MetaCampaign = {
   name: string;
   shortName: string;
+  id?: string;
   impressions: number;
   allClicks: number;
   amountSpent: number;
@@ -35,13 +38,21 @@ export type DashboardSnapshot = {
   periodLabel: string;
   partial: boolean;
   source: "snapshot" | "meta_graph_api";
+  connection: ConnectionState;
+  connectionMessage: string;
   hasData: boolean;
+  lastSyncedAt: string | null;
+  lastWebhookAt: string | null;
+  webhookConfigured: boolean;
   campaigns: MetaCampaign[];
   ads: MetaAd[];
   trend: Array<{ label: string; amountSpent: number; allClicks: number; impressions: number }>;
 };
 
-const accounts: MetaAccount[] = [
+type GraphInsight = Record<string, unknown> & { id?: string; campaign_id?: string; ad_id?: string; campaign_name?: string; ad_name?: string; adset_name?: string };
+type GraphAccount = { id: string; name?: string; currency?: string; account_status?: number; business_name?: string };
+
+const snapshotAccounts: MetaAccount[] = [
   { id: "act_619705543361326", name: "[CA 01] [SUPREMA]", business: "SUPREMA CONSORCIO LTDA", currency: "BRL", status: "active", hasData: true, source: "snapshot" },
   { id: "act_638681331483144", name: "C.A - Geane Imóveis - Conta Oficial", business: "Geane Sousa Paula", currency: "BRL", status: "active", hasData: false, source: "snapshot" },
   { id: "act_401282340026234", name: "JOFRAN 01", business: "Jofran Cristiano", currency: "BRL", status: "active", hasData: false, source: "snapshot" },
@@ -81,7 +92,7 @@ const campaignsByPeriod: Record<Period, MetaCampaign[]> = {
   ],
 };
 
-const ads: MetaAd[] = [
+const snapshotAds: MetaAd[] = [
   { ...campaigns[0], name: "[ADS 04]", shortName: "ADS 04", adset: "[EUA] · Remarketing", impressions: 10514, allClicks: 224, amountSpent: 1147.61, ctr: 2.130493, confidence: "strong" },
   { ...campaigns[1], name: "[AD 01] [Caterpillar 416]", shortName: "Caterpillar 416", adset: "[EUA] · Máquina", impressions: 49036, allClicks: 1190, amountSpent: 2944.13, ctr: 2.426788, confidence: "strong" },
   { ...campaigns[1], name: "[AD 08] [Retroescavadeira Case 580N]", shortName: "Case 580N", adset: "[EUA] · Máquina", impressions: 1079, allClicks: 42, amountSpent: 54.36, ctr: 3.892493, confidence: "medium" },
@@ -89,38 +100,96 @@ const ads: MetaAd[] = [
   { ...campaigns[2], name: "[AD 05] · Instagram", shortName: "AD 05 · IG", adset: "[ASIA] · Instagram", impressions: 165882, allClicks: 2908, amountSpent: 182.08, ctr: 1.753053, confidence: "strong" },
 ];
 
-const trend = [300.15, 195.99, 171.25, 204.5, 245.84, 251.03, 243.4, 325.38, 423.32, 410.43, 304.01, 329.64, 385.96, 439.66, 352.22, 397.34, 401.26, 413.25, 364.16, 359.93, 354.8, 392.65, 329.06, 219.34].map((amountSpent, index) => ({ label: `Janela ${String(index + 1).padStart(2, "0")}`, amountSpent, allClicks: Math.round(amountSpent * 1.75), impressions: Math.round(amountSpent * 145) }));
-
+const fallbackTrend = [300.15, 195.99, 171.25, 204.5, 245.84, 251.03, 243.4, 325.38, 423.32, 410.43, 304.01, 329.64, 385.96, 439.66, 352.22, 397.34, 401.26, 413.25, 364.16, 359.93, 354.8, 392.65, 329.06, 219.34].map((amountSpent, index) => ({ label: `Janela ${String(index + 1).padStart(2, "0")}`, amountSpent, allClicks: Math.round(amountSpent * 1.75), impressions: Math.round(amountSpent * 145) }));
 const labels: Record<Period, string> = { last_7d: "Últimos 7 dias", last_30d: "Últimos 30 dias", last_90d: "Últimos 90 dias", this_month: "Este mês" };
 
-export function listAccounts() { return accounts; }
+const runtime = { accounts: null as MetaAccount[] | null, snapshots: new Map<string, DashboardSnapshot>(), lastSyncAt: null as string | null, lastWebhookAt: null as string | null, lastError: null as string | null };
+const hasLiveCredentials = () => Boolean(ENV.metaAccessToken);
+const apiVersion = ENV.metaGraphApiVersion || "v26.0";
+const accountPath = (id: string) => id.startsWith("act_") ? id : `act_${id}`;
 
-export function getDashboard(accountId: string, period: Period): DashboardSnapshot {
-  const account = accounts.find(item => item.id === accountId) ?? accounts[0];
-  const hasData = account.id === accounts[0].id;
-  return { accountId: account.id, accountName: account.name, currency: account.currency, period, periodLabel: labels[period], partial: true, source: account.source, hasData, campaigns: hasData ? campaignsByPeriod[period] : [], ads: hasData && period === "last_30d" ? ads : [], trend: hasData ? trend : [] };
+function parseNumber(value: unknown) { const number = Number(value); return Number.isFinite(number) ? number : 0; }
+function actionsValue(row: GraphInsight, keys: string[]) {
+  const actions = Array.isArray(row.actions) ? row.actions as Array<{ action_type?: string; value?: string }> : [];
+  return actions.filter(action => keys.includes(action.action_type ?? "")).reduce((sum, action) => sum + parseNumber(action.value), 0);
+}
+function resultFor(row: GraphInsight) { return actionsValue(row, ["lead", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead", "purchase", "omni_purchase", "complete_registration", "messaging_conversation_started_7d", "contact_total"]); }
+function roasFor(row: GraphInsight) {
+  const direct = Array.isArray(row.purchase_roas) ? parseNumber((row.purchase_roas as Array<{ value?: string }>)[0]?.value) : parseNumber(row.purchase_roas);
+  if (direct > 0) return direct;
+  const values = Array.isArray(row.action_values) ? (row.action_values as Array<{ action_type?: string; value?: string }>).filter(item => ["purchase", "omni_purchase"].includes(item.action_type ?? "")).reduce((sum, item) => sum + parseNumber(item.value), 0) : 0;
+  const spend = parseNumber(row.spend);
+  return spend > 0 && values > 0 ? values / spend : null;
+}
+function mapMetric(row: GraphInsight, level: "campaign" | "ad"): MetaCampaign | MetaAd {
+  const spend = parseNumber(row.spend); const impressions = parseNumber(row.impressions); const clicks = parseNumber(row.clicks ?? row.all_clicks); const results = resultFor(row); const name = String(level === "ad" ? row.ad_name ?? row.name ?? row.ad_id ?? "Anúncio" : row.campaign_name ?? row.name ?? row.campaign_id ?? "Campanha");
+  const base: MetaCampaign = { id: String(level === "ad" ? row.ad_id ?? row.id ?? "" : row.campaign_id ?? row.id ?? ""), name, shortName: name.length > 28 ? name.slice(0, 25) + "…" : name, impressions, allClicks: clicks, amountSpent: spend, ctr: parseNumber(row.ctr) || (impressions ? clicks / impressions * 100 : 0), status: String(row.campaign_effective_status ?? row.effective_status ?? "ACTIVE").toUpperCase() === "ACTIVE" ? "active" : "paused", results: results || null, costPerResult: results > 0 ? spend / results : null, roas: roasFor(row) };
+  return level === "ad" ? { ...base, adset: String(row.adset_name ?? row.adset_id ?? "Conjunto"), confidence: impressions >= 10000 ? "strong" : impressions >= 1000 ? "medium" : "small" } : base;
 }
 
-export async function syncAccount(accountId: string, period: Period) {
-  // In production, add META_ACCESS_TOKEN and replace this adapter with a Graph API request.
-  // The connector used by the agent is not exposed to the website runtime.
-  return getDashboard(accountId, period);
+async function graphRequest<T>(path: string, params: Record<string, string | number | undefined> = {}): Promise<T> {
+  if (!ENV.metaAccessToken) throw new Error("META_ACCESS_TOKEN não configurado");
+  const url = new URL(`https://graph.facebook.com/${apiVersion}/${path.replace(/^\//, "")}`);
+  Object.entries({ ...params, access_token: ENV.metaAccessToken }).forEach(([key, value]) => { if (value !== undefined) url.searchParams.set(key, String(value)); });
+  const response = await fetch(url);
+  const body = await response.json() as T & { error?: { message?: string } };
+  if (!response.ok || body.error) throw new Error(body.error?.message ?? `Meta Graph API respondeu ${response.status}`);
+  return body;
 }
+async function graphInsights(accountId: string, level: "campaign" | "ad", period: Period) {
+  const fields = "campaign_id,campaign_name,ad_id,ad_name,adset_id,adset_name,impressions,clicks,spend,ctr,actions,cost_per_action_type,action_values,purchase_roas";
+  const response = await graphRequest<{ data?: GraphInsight[] }>(`${accountPath(accountId)}/insights`, { level, date_preset: period, fields, limit: 100 });
+  return response.data ?? [];
+}
+async function graphTrend(accountId: string, period: Period) {
+  try {
+    const response = await graphRequest<{ data?: GraphInsight[] }>(`${accountPath(accountId)}/insights`, { level: "account", time_increment: 1, date_preset: period, fields: "date_start,impressions,clicks,spend", limit: 100 });
+    return (response.data ?? []).map(row => ({ label: String(row.date_start ?? "Dia"), amountSpent: parseNumber(row.spend), allClicks: parseNumber(row.clicks), impressions: parseNumber(row.impressions) }));
+  } catch { return fallbackTrend; }
+}
+
+async function loadLiveAccounts() {
+  const response = await graphRequest<{ data?: GraphAccount[] }>("me/adaccounts", { fields: "id,name,account_status,currency,business_name", limit: 100 });
+  const list: MetaAccount[] = (response.data ?? []).map(account => ({ id: accountPath(account.id), name: account.name ?? account.id, business: account.business_name, currency: account.currency ?? "BRL", status: (account.account_status === 1 ? "active" : account.account_status ? "attention" : "paused") as MetaAccount["status"], hasData: true, source: "meta_graph_api" as const }));
+  runtime.accounts = list;
+  runtime.lastSyncAt = new Date().toISOString(); runtime.lastError = null;
+  return list;
+}
+
+export async function listAccounts() {
+  if (!hasLiveCredentials()) return snapshotAccounts;
+  try { return await loadLiveAccounts(); } catch (error) { runtime.lastError = error instanceof Error ? error.message : "Erro ao listar contas"; return runtime.accounts ?? snapshotAccounts; }
+}
+
+async function liveDashboard(account: MetaAccount, period: Period): Promise<DashboardSnapshot> {
+  const [campaignRows, adRows, trend] = await Promise.all([graphInsights(account.id, "campaign", period), graphInsights(account.id, "ad", period), graphTrend(account.id, period)]);
+  const campaignsLive = campaignRows.map(row => mapMetric(row, "campaign") as MetaCampaign);
+  const adsLive = adRows.map(row => mapMetric(row, "ad") as MetaAd);
+  const timestamp = new Date().toISOString(); runtime.lastSyncAt = timestamp; runtime.lastError = null;
+  const snapshot: DashboardSnapshot = { accountId: account.id, accountName: account.name, currency: account.currency, period, periodLabel: labels[period], partial: true, source: "meta_graph_api", connection: "live", connectionMessage: "Conectado à Meta Graph API", hasData: campaignsLive.length > 0 || adsLive.length > 0, lastSyncedAt: timestamp, lastWebhookAt: runtime.lastWebhookAt, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken), campaigns: campaignsLive, ads: adsLive, trend };
+  runtime.snapshots.set(`${account.id}:${period}`, snapshot); return snapshot;
+}
+
+export async function getDashboard(accountId: string, period: Period, forceRefresh = false): Promise<DashboardSnapshot> {
+  const account = (runtime.accounts ?? snapshotAccounts).find(item => item.id === accountId) ?? snapshotAccounts.find(item => item.id === accountId) ?? snapshotAccounts[0];
+  if (hasLiveCredentials()) {
+    const cached = runtime.snapshots.get(`${account.id}:${period}`);
+    if (!forceRefresh && cached) return { ...cached, lastWebhookAt: runtime.lastWebhookAt };
+    try { return await liveDashboard(account, period); } catch (error) { runtime.lastError = error instanceof Error ? error.message : "Erro na Meta Graph API"; }
+  }
+  const hasData = account.id === snapshotAccounts[0].id;
+  const snapshot: DashboardSnapshot = { accountId: account.id, accountName: account.name, currency: account.currency, period, periodLabel: labels[period], partial: true, source: "snapshot", connection: runtime.lastError ? "error" : "snapshot", connectionMessage: hasLiveCredentials() ? `Falha na Meta Graph API: ${runtime.lastError}` : "Snapshot local — configure META_ACCESS_TOKEN para dados live", hasData, lastSyncedAt: runtime.lastSyncAt, lastWebhookAt: runtime.lastWebhookAt, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken), campaigns: hasData ? campaignsByPeriod[period] : [], ads: hasData && period === "last_30d" ? snapshotAds : [], trend: hasData ? fallbackTrend : [] };
+  runtime.snapshots.set(`${account.id}:${period}`, snapshot); return snapshot;
+}
+
+export async function syncAccount(accountId: string, period: Period) { if (hasLiveCredentials()) await listAccounts(); return getDashboard(accountId, period, true); }
+export function markWebhookReceived() { runtime.lastWebhookAt = new Date().toISOString(); runtime.snapshots.clear(); }
+export function getMetaWebhookVerifyToken() { return ENV.metaWebhookVerifyToken; }
+export function getConnectionStatus() { return { configured: hasLiveCredentials(), state: runtime.lastError ? "error" as const : hasLiveCredentials() ? "live" as const : "snapshot" as const, lastSyncedAt: runtime.lastSyncAt, lastWebhookAt: runtime.lastWebhookAt, lastError: runtime.lastError, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken) }; }
 
 export async function generateAiSummary(snapshot: DashboardSnapshot) {
   if (!snapshot.hasData) return "Não há dados disponíveis para esta conta e período. Selecione um período sincronizado ou atualize a conexão com o Meta Ads.";
-  const totalSpend = snapshot.campaigns.reduce((sum, item) => sum + item.amountSpent, 0);
-  const totalImpressions = snapshot.campaigns.reduce((sum, item) => sum + item.impressions, 0);
-  const totalClicks = snapshot.campaigns.reduce((sum, item) => sum + item.allClicks, 0);
-  const prompt = `Resuma em português simples o desempenho desta conta Meta Ads para um cliente não técnico. Não invente resultados, CPA, ROAS ou conversões; se estiverem ausentes, diga que não foram retornados. Dados: conta=${snapshot.accountName}; período=${snapshot.periodLabel}; Amount spent=${totalSpend.toFixed(2)} BRL; Impressions=${totalImpressions}; Clicks (all)=${totalClicks}; campanhas=${JSON.stringify(snapshot.campaigns.map(item => ({ nome: item.shortName, gasto: item.amountSpent, ctr: item.ctr, resultados: item.results, custoPorResultado: item.costPerResult, roas: item.roas })))}. Entregue 2 parágrafos curtos e 3 recomendações em bullets.`;
-  try {
-    const catalog = await listLLMModels();
-    const model = catalog.data?.find(item => item.id === "gpt-5-mini")?.id ?? catalog.data?.[0]?.id;
-    const response = await invokeLLM({ model, messages: [{ role: "system", content: "Você é um analista de mídia responsável por explicar dados sem inventar métricas." }, { role: "user", content: prompt }] });
-    const content = response.choices?.[0]?.message?.content;
-    return typeof content === "string" ? content : "O modelo não retornou um resumo nesta tentativa.";
-  } catch {
-    const best = [...snapshot.campaigns].sort((a, b) => b.ctr - a.ctr)[0];
-    return `A conta investiu ${totalSpend.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} e gerou ${totalImpressions.toLocaleString("pt-BR")} Impressions. O melhor sinal de eficiência veio de ${best.shortName}, com CTR (all) de ${best.ctr.toFixed(2).replace(".", ",")}%.\n\nResultados, Custo por resultado e ROAS não foram retornados pelo snapshot atual. Priorize validar eventos de conversão e testar criativos antes de redistribuir orçamento.`;
-  }
+  const totalSpend = snapshot.campaigns.reduce((sum, item) => sum + item.amountSpent, 0); const totalImpressions = snapshot.campaigns.reduce((sum, item) => sum + item.impressions, 0); const totalClicks = snapshot.campaigns.reduce((sum, item) => sum + item.allClicks, 0);
+  const prompt = `Resuma em português simples o desempenho desta conta Meta Ads. Não invente métricas. Dados: conta=${snapshot.accountName}; período=${snapshot.periodLabel}; Amount spent=${totalSpend.toFixed(2)} BRL; Impressions=${totalImpressions}; Clicks (all)=${totalClicks}; campanhas=${JSON.stringify(snapshot.campaigns)}. Entregue 2 parágrafos curtos e 3 recomendações em bullets.`;
+  try { const catalog = await listLLMModels(); const model = catalog.data?.find(item => item.id === "gpt-5-mini")?.id ?? catalog.data?.[0]?.id; const response = await invokeLLM({ model, messages: [{ role: "system", content: "Você é um analista de mídia responsável por explicar dados sem inventar métricas." }, { role: "user", content: prompt }] }); const content = response.choices?.[0]?.message?.content; return typeof content === "string" ? content : "O modelo não retornou um resumo nesta tentativa."; } catch { const best = [...snapshot.campaigns].sort((a, b) => b.ctr - a.ctr)[0]; return `A conta investiu ${totalSpend.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} e gerou ${totalImpressions.toLocaleString("pt-BR")} Impressions. O melhor sinal de eficiência veio de ${best.shortName}, com CTR (all) de ${best.ctr.toFixed(2).replace(".", ",")}%.\n\nResultados, Custo por Resultado e ROAS não foram retornados pelo Meta nesta consulta.`; }
 }

@@ -7,4 +7,7 @@ export const ENV = {
   isProduction: process.env.NODE_ENV === "production",
   forgeApiUrl: process.env.BUILT_IN_FORGE_API_URL ?? "",
   forgeApiKey: process.env.BUILT_IN_FORGE_API_KEY ?? "",
+  metaAccessToken: process.env.META_ACCESS_TOKEN ?? "",
+  metaGraphApiVersion: process.env.META_GRAPH_API_VERSION ?? "v26.0",
+  metaWebhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN ?? "",
 };
