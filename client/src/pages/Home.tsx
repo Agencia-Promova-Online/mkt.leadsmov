@@ -46,6 +46,8 @@ import {
 import { toast } from "sonner";
 
 type View = "overview" | "ads" | "recommendations" | "sharing";
+type Period = "last_7d" | "last_30d" | "last_90d" | "this_month" | "custom";
+type DateRange = { since: string; until: string };
 
 type Account = {
   id: string;
@@ -160,6 +162,8 @@ function SectionTitle({ eyebrow, title, detail, action }: { eyebrow: string; tit
   return <div className="flex items-end justify-between gap-4 mb-5"><div><p className="section-eyebrow">{eyebrow}</p><h2 className="section-title">{title}</h2>{detail && <p className="section-detail">{detail}</p>}</div>{action}</div>;
 }
 
+function CustomPeriodEmpty({ since, until, onApply }: { since: string; until: string; onApply: () => void }) { return <div className="empty-state custom-empty-state"><div className="empty-orbit"><CalendarDays size={24} /></div><p className="text-base font-semibold text-white">Escolha um intervalo para analisar</p><p className="max-w-md text-center text-sm text-slate-400">Selecione a data inicial e final acima e clique em Aplicar período para atualizar as métricas da conta.</p><button className="button-primary mt-3" disabled={!since || !until || since > until} onClick={onApply}><CheckCircle2 size={15} /> Aplicar período</button></div>; }
+
 function EmptyState({ account, onSync }: { account: Account; onSync: () => void }) {
   return <div className="empty-state"><div className="empty-orbit"><CircleDot size={24} /></div><p className="text-base font-semibold text-white">Data not available para esta conta</p><p className="max-w-md text-center text-sm text-slate-400">A conta {account.name} está conectada, mas não retornou insights para o período selecionado. Tente outro período ou sincronize novamente.</p><button className="button-secondary mt-3" onClick={onSync}><RefreshCw size={15} /> Sincronizar novamente</button></div>;
 }
@@ -167,7 +171,10 @@ function EmptyState({ account, onSync }: { account: Account; onSync: () => void 
 export default function Home() {
   const [activeView, setActiveView] = useState<View>("overview");
   const [selectedAccountId, setSelectedAccountId] = useState(accounts[0].id);
-  const [period, setPeriod] = useState<"last_7d" | "last_30d" | "last_90d" | "this_month">("last_30d");
+  const [period, setPeriod] = useState<Period>("last_30d");
+  const [customSince, setCustomSince] = useState("");
+  const [customUntil, setCustomUntil] = useState("");
+  const [appliedCustomRange, setAppliedCustomRange] = useState<DateRange | null>(null);
   const [search, setSearch] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [clientLogo, setClientLogo] = useState<string | null>(null);
@@ -175,8 +182,11 @@ export default function Home() {
   const statusQuery = trpc.meta.status.useQuery(undefined, { refetchInterval: 30000 });
   const availableAccounts = accountQuery.data?.length ? accountQuery.data : accounts;
   const selectedAccount = availableAccounts.find(account => account.id === selectedAccountId) ?? availableAccounts[0];
-  const dashboardQuery = trpc.meta.dashboard.useQuery({ accountId: selectedAccount.id, period }, { refetchInterval: 300000, refetchOnWindowFocus: true });
-  const aiSummaryQuery = trpc.meta.aiSummary.useQuery({ accountId: selectedAccount.id, period }, { enabled: activeView === "recommendations" && Boolean(dashboardQuery.data?.hasData) });
+  const dateRangeInput = useMemo(() => period === "custom" && appliedCustomRange ? appliedCustomRange : null, [period, appliedCustomRange]);
+  const customPending = period === "custom" && !appliedCustomRange;
+  const dashboardInput = useMemo(() => ({ accountId: selectedAccount.id, period, dateRange: dateRangeInput }), [selectedAccount.id, period, dateRangeInput]);
+  const dashboardQuery = trpc.meta.dashboard.useQuery(dashboardInput, { enabled: !customPending, refetchInterval: 300000, refetchOnWindowFocus: true });
+  const aiSummaryQuery = trpc.meta.aiSummary.useQuery(dashboardInput, { enabled: activeView === "recommendations" && !customPending && Boolean(dashboardQuery.data?.hasData) });
   const syncMutation = trpc.meta.sync.useMutation({ onSuccess: () => { dashboardQuery.refetch(); accountQuery.refetch(); statusQuery.refetch(); aiSummaryQuery.refetch(); toast.success("Sincronização concluída", { description: `${selectedAccount.name} · ${periodLabel}` }); }, onError: () => toast.error("Não foi possível sincronizar esta conta agora.") });
   useEffect(() => { if (statusQuery.data?.lastWebhookAt) { dashboardQuery.refetch(); } }, [statusQuery.data?.lastWebhookAt]);
   useEffect(() => { if (accountQuery.data?.length && !accountQuery.data.some(account => account.id === selectedAccountId)) setSelectedAccountId(accountQuery.data[0].id); }, [accountQuery.data, selectedAccountId]);
@@ -184,7 +194,7 @@ export default function Home() {
   const activeCampaigns = snapshot?.campaigns?.length ? snapshot.campaigns : campaignMetrics;
   const activeAds = snapshot?.ads ?? (snapshot ? [] : adMetrics);
   const activeTrend = snapshot?.trend?.length ? snapshot.trend : trendData;
-  const hasData = snapshot?.hasData ?? selectedAccount.hasData;
+  const hasData = !customPending && (snapshot?.hasData ?? selectedAccount.hasData);
   const filteredCampaigns = useMemo(() => activeCampaigns.filter(item => item.name.toLowerCase().includes(search.toLowerCase())), [activeCampaigns, search]);
   const totalAmountSpent = activeCampaigns.reduce((sum, item) => sum + item.amountSpent, 0);
   const totalImpressions = activeCampaigns.reduce((sum, item) => sum + item.impressions, 0);
@@ -196,7 +206,7 @@ export default function Home() {
   const blendedRoas = roasValues.length ? roasValues.reduce((sum, value) => sum + value, 0) / roasValues.length : null;
   const blendedCtr = totalImpressions ? (totalAllClicks / totalImpressions) * 100 : 0;
   const distribution = activeCampaigns.map(item => ({ name: item.shortName, value: item.amountSpent }));
-  const periodLabel = snapshot?.periodLabel ?? (period === "last_7d" ? "Últimos 7 dias" : period === "last_90d" ? "Últimos 90 dias" : period === "this_month" ? "Este mês" : "Últimos 30 dias");
+  const periodLabel = snapshot?.periodLabel ?? (period === "last_7d" ? "Últimos 7 dias" : period === "last_90d" ? "Últimos 90 dias" : period === "this_month" ? "Este mês" : period === "custom" && customSince && customUntil ? `${customSince.split("-").reverse().join("/")} – ${customUntil.split("-").reverse().join("/")}` : period === "custom" ? "Período personalizado" : "Últimos 30 dias");
   const metricText = (value: number | null | undefined, formatter: (value: number) => string) => value === null || value === undefined ? "N/A" : formatter(value);
 
   function downloadReport() {
@@ -229,8 +239,11 @@ export default function Home() {
   }
 
   function syncData() {
-    syncMutation.mutate({ accountId: selectedAccount.id, period });
+    if (customPending) { toast.info("Aplique o período personalizado antes de sincronizar."); return; }
+    syncMutation.mutate({ ...dashboardInput });
   }
+  function changePeriod(next: Period) { setPeriod(next); if (next !== "custom") setAppliedCustomRange(null); }
+  function applyCustomPeriod() { if (!customSince || !customUntil) { toast.warning("Informe a data inicial e a data final."); return; } if (customSince > customUntil) { toast.warning("A data inicial deve ser anterior à final."); return; } setAppliedCustomRange({ since: customSince, until: customUntil }); toast.success("Período aplicado", { description: `${customSince.split("-").reverse().join("/")} – ${customUntil.split("-").reverse().join("/")}` }); }
 
   function handleLogoUpload(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -274,9 +287,10 @@ export default function Home() {
       <div className="content-wrap">
         <section className="hero-row"><div><p className="hero-kicker"><span className="spark-line" /> LIVE PERFORMANCE BOARD</p><h1>O que está <span>movendo</span> resultado?</h1><p className="hero-description">Uma leitura objetiva da operação de mídia para decidir onde proteger, testar e escalar orçamento.</p></div><div className="hero-signal"><div className="signal-ring"><Gauge size={21} /></div><div><p className="eyebrow">Eficiência atual</p><p className="signal-value">{percent.format(blendedCtr)}%</p><p className="signal-caption">CTR (all) · janela selecionada</p></div></div></section>
 
-        <section className="control-bar"><div className="control-group grow"><label>Conta de anúncios</label><div className="select-wrap"><WalletCards size={15} /><select value={selectedAccountId} onChange={event => setSelectedAccountId(event.target.value)}>{availableAccounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.hasData ? "com dados" : "sem dados"}</option>)}</select><ChevronDown size={15} /></div></div><div className="control-group"><label>Período</label><div className="select-wrap period-select"><CalendarDays size={15} /><select value={period} onChange={event => setPeriod(event.target.value as "last_7d" | "last_30d" | "last_90d" | "this_month")}><option value="last_7d">Últimos 7 dias</option><option value="last_30d">Últimos 30 dias</option><option value="last_90d">Últimos 90 dias</option><option value="this_month">Este mês</option></select><ChevronDown size={15} /></div></div><button className="button-secondary logo-upload"><Sparkles size={15} /> {clientLogo ? "Logomarca adicionada" : "Adicionar logo"}<input type="file" accept="image/png,image/jpeg,image/svg+xml" onChange={handleLogoUpload} /></button><button className="button-primary control-export" onClick={downloadReport}><Download size={15} /> CSV</button><button className="button-secondary" onClick={downloadPdf}><Download size={15} /> PDF</button></section>
+        <section className="control-bar"><div className="control-group grow"><label>Conta de anúncios</label><div className="select-wrap"><WalletCards size={15} /><select value={selectedAccountId} onChange={event => setSelectedAccountId(event.target.value)}>{availableAccounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.hasData ? "com dados" : "sem dados"}</option>)}</select><ChevronDown size={15} /></div></div><div className="control-group"><label>Período</label><div className="select-wrap period-select"><CalendarDays size={15} /><select value={period} onChange={event => changePeriod(event.target.value as Period)}><option value="last_7d">Últimos 7 dias</option><option value="last_30d">Últimos 30 dias</option><option value="last_90d">Últimos 90 dias</option><option value="this_month">Este mês</option><option value="custom">Personalizado</option></select><ChevronDown size={15} /></div></div><button className="button-secondary logo-upload"><Sparkles size={15} /> {clientLogo ? "Logomarca adicionada" : "Adicionar logo"}<input type="file" accept="image/png,image/jpeg,image/svg+xml" onChange={handleLogoUpload} /></button><button className="button-primary control-export" onClick={downloadReport}><Download size={15} /> CSV</button><button className="button-secondary" onClick={downloadPdf}><Download size={15} /> PDF</button></section>
 
-        {activeView === "sharing" ? <ShareLinksView /> : !hasData ? <EmptyState account={selectedAccount} onSync={syncData} /> : <>
+        {period === "custom" && <section className="custom-period-panel"><div><p className="section-eyebrow">Intervalo sob medida</p><h3>Qual janela você quer analisar?</h3></div><div className="custom-period-fields"><label>Data inicial<input type="date" value={customSince} onChange={event => setCustomSince(event.target.value)} /></label><span>até</span><label>Data final<input type="date" value={customUntil} onChange={event => setCustomUntil(event.target.value)} /></label><button className="button-primary" disabled={!customSince || !customUntil || customSince > customUntil} onClick={applyCustomPeriod}><CheckCircle2 size={15} /> Aplicar</button></div></section>}
+        {activeView === "sharing" ? <ShareLinksView /> : customPending ? <CustomPeriodEmpty since={customSince} until={customUntil} onApply={applyCustomPeriod} /> : !hasData ? <EmptyState account={selectedAccount} onSync={syncData} /> : <>
           {activeView === "overview" && <>
             <div className="data-note"><div className="flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-400" /><span>{snapshot?.source === "meta_graph_api" ? "Dados atualizados via Meta Graph API" : "Dados exibidos via snapshot local"}</span></div><span>{statusQuery.data?.lastSyncedAt ? `Última sincronização · ${new Date(statusQuery.data.lastSyncedAt).toLocaleString("pt-BR")}` : "Aguardando primeira sincronização"}{statusQuery.data?.lastWebhookAt ? ` · Webhook ${new Date(statusQuery.data.lastWebhookAt).toLocaleString("pt-BR")}` : ""}</span></div>
             <section className="metric-grid"><MetricCard label="Amount spent" value={money.format(totalAmountSpent)} detail="BRL · conta selecionada" icon={WalletCards} accent="violet" trend="up" /><MetricCard label="Impressions" value={integer.format(totalImpressions)} detail="janela de análise" icon={Eye} accent="cyan" trend="up" /><MetricCard label="Clicks (all)" value={integer.format(totalAllClicks)} detail="ações atribuídas aos anúncios" icon={MousePointer2} accent="amber" trend="up" /><MetricCard label="CTR (all)" value={`${percent.format(blendedCtr)}%`} detail="taxa combinada da conta" icon={Target} accent="emerald" trend="down" /><MetricCard label="Resultados" value={metricText(totalResults, integer.format)} detail="retornado pela API" icon={CheckCircle2} accent="violet" /><MetricCard label="Custo por Resultado" value={metricText(costPerResult, money.format)} detail="N/A quando não há resultados" icon={WalletCards} accent="amber" /><MetricCard label="ROAS" value={metricText(blendedRoas, value => `${value.toFixed(2)}x`)} detail="retornado pela API" icon={Gauge} accent="cyan" /></section>

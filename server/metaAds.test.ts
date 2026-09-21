@@ -23,6 +23,18 @@ describe("meta dashboard backend", () => {
     }
   }, 30000);
 
+  it("queries the exact custom date range and preserves it in the snapshot", async () => {
+    const custom = await getDashboard("act_619705543361326", "custom", true, { since: "2026-09-01", until: "2026-09-21" });
+    expect(custom.period).toBe("custom");
+    expect(custom.dateRange).toEqual({ since: "2026-09-01", until: "2026-09-21" });
+    expect(custom.periodLabel).toBe("01/09/2026 – 21/09/2026");
+    expect(custom.source).toBe("meta_graph_api");
+  }, 30000);
+
+  it("rejects an invalid custom range", async () => {
+    await expect(getDashboard("act_619705543361326", "custom", false, { since: "2026-09-22", until: "2026-09-21" })).rejects.toThrow("intervalo personalizado");
+  });
+
   it("exposes connected accounts and a valid response for accounts without recent insights", async () => {
     expect((await listAccounts()).length).toBeGreaterThan(1);
     const empty = await getDashboard("act_638681331483144", "last_30d");

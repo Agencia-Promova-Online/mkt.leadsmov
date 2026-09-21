@@ -1,7 +1,8 @@
 import { invokeLLM, listLLMModels } from "./_core/llm";
 import { ENV } from "./_core/env";
 
-export type Period = "last_7d" | "last_30d" | "last_90d" | "this_month";
+export type Period = "last_7d" | "last_30d" | "last_90d" | "this_month" | "custom";
+export type DateRange = { since: string; until: string };
 export type ConnectionState = "live" | "snapshot" | "error";
 
 export type MetaAccount = {
@@ -36,6 +37,7 @@ export type DashboardSnapshot = {
   currency: string;
   period: Period;
   periodLabel: string;
+  dateRange?: DateRange;
   partial: boolean;
   source: "snapshot" | "meta_graph_api";
   connection: ConnectionState;
@@ -70,7 +72,7 @@ const campaigns: MetaCampaign[] = [
   { name: "[SEMANA] [INGLATERRA] [MAQUINA] [20/08/26]", shortName: "INGLATERRA", impressions: 20167, allClicks: 522, amountSpent: 903.8, ctr: 2.588387, status: "active", results: null, costPerResult: null, roas: null },
 ];
 
-const campaignsByPeriod: Record<Period, MetaCampaign[]> = {
+const campaignsByPeriod: Record<Exclude<Period, "custom">, MetaCampaign[]> = {
   last_7d: [
     { name: "[SEMANA] [MAQUINA] [RMK] [29/04/26]", shortName: "RMK", impressions: 23912, allClicks: 560, amountSpent: 514.4, ctr: 2.34192, status: "active", results: null, costPerResult: null, roas: null },
     { name: "[SEMANA] [MAQUINA] [15/05/26]", shortName: "MAQUINA", impressions: 25856, allClicks: 533, amountSpent: 1365.03, ctr: 2.061417, status: "active", results: null, costPerResult: null, roas: null },
@@ -101,7 +103,7 @@ const snapshotAds: MetaAd[] = [
 ];
 
 const fallbackTrend = [300.15, 195.99, 171.25, 204.5, 245.84, 251.03, 243.4, 325.38, 423.32, 410.43, 304.01, 329.64, 385.96, 439.66, 352.22, 397.34, 401.26, 413.25, 364.16, 359.93, 354.8, 392.65, 329.06, 219.34].map((amountSpent, index) => ({ label: `Janela ${String(index + 1).padStart(2, "0")}`, amountSpent, allClicks: Math.round(amountSpent * 1.75), impressions: Math.round(amountSpent * 145) }));
-const labels: Record<Period, string> = { last_7d: "Últimos 7 dias", last_30d: "Últimos 30 dias", last_90d: "Últimos 90 dias", this_month: "Este mês" };
+const labels: Record<Period, string> = { last_7d: "Últimos 7 dias", last_30d: "Últimos 30 dias", last_90d: "Últimos 90 dias", this_month: "Este mês", custom: "Período personalizado" };
 
 const runtime = { accounts: null as MetaAccount[] | null, snapshots: new Map<string, DashboardSnapshot>(), lastSyncAt: null as string | null, lastWebhookAt: null as string | null, lastError: null as string | null };
 const hasLiveCredentials = () => Boolean(ENV.metaAccessToken);
@@ -136,14 +138,23 @@ async function graphRequest<T>(path: string, params: Record<string, string | num
   if (!response.ok || body.error) throw new Error(body.error?.message ?? `Meta Graph API respondeu ${response.status}`);
   return body;
 }
-async function graphInsights(accountId: string, level: "campaign" | "ad", period: Period) {
+function validateDateRange(dateRange?: DateRange) {
+  if (!dateRange) return false;
+  const since = new Date(`${dateRange.since}T00:00:00Z`).getTime(); const until = new Date(`${dateRange.until}T23:59:59Z`).getTime();
+  return Number.isFinite(since) && Number.isFinite(until) && since <= until;
+}
+function rangeParam(period: Period, dateRange?: DateRange) { return period === "custom" && dateRange ? JSON.stringify({ since: dateRange.since, until: dateRange.until }) : undefined; }
+function periodKey(period: Period, dateRange?: DateRange) { return `${period}:${dateRange ? `${dateRange.since}:${dateRange.until}` : ""}`; }
+function rangeLabel(period: Period, dateRange?: DateRange) { return period === "custom" && dateRange ? `${dateRange.since.split("-").reverse().join("/")} – ${dateRange.until.split("-").reverse().join("/")}` : labels[period]; }
+
+async function graphInsights(accountId: string, level: "campaign" | "ad", period: Period, dateRange?: DateRange) {
   const fields = "campaign_id,campaign_name,ad_id,ad_name,adset_id,adset_name,impressions,clicks,spend,ctr,actions,cost_per_action_type,action_values,purchase_roas";
-  const response = await graphRequest<{ data?: GraphInsight[] }>(`${accountPath(accountId)}/insights`, { level, date_preset: period, fields, limit: 100 });
+  const response = await graphRequest<{ data?: GraphInsight[] }>(`${accountPath(accountId)}/insights`, { level, date_preset: period === "custom" ? undefined : period, time_range: rangeParam(period, dateRange), fields, limit: 100 });
   return response.data ?? [];
 }
-async function graphTrend(accountId: string, period: Period) {
+async function graphTrend(accountId: string, period: Period, dateRange?: DateRange) {
   try {
-    const response = await graphRequest<{ data?: GraphInsight[] }>(`${accountPath(accountId)}/insights`, { level: "account", time_increment: 1, date_preset: period, fields: "date_start,impressions,clicks,spend", limit: 100 });
+    const response = await graphRequest<{ data?: GraphInsight[] }>(`${accountPath(accountId)}/insights`, { level: "account", time_increment: 1, date_preset: period === "custom" ? undefined : period, time_range: rangeParam(period, dateRange), fields: "date_start,impressions,clicks,spend", limit: 100 });
     return (response.data ?? []).map(row => ({ label: String(row.date_start ?? "Dia"), amountSpent: parseNumber(row.spend), allClicks: parseNumber(row.clicks), impressions: parseNumber(row.impressions) }));
   } catch { return fallbackTrend; }
 }
@@ -161,28 +172,30 @@ export async function listAccounts() {
   try { return await loadLiveAccounts(); } catch (error) { runtime.lastError = error instanceof Error ? error.message : "Erro ao listar contas"; return runtime.accounts ?? snapshotAccounts; }
 }
 
-async function liveDashboard(account: MetaAccount, period: Period): Promise<DashboardSnapshot> {
-  const [campaignRows, adRows, trend] = await Promise.all([graphInsights(account.id, "campaign", period), graphInsights(account.id, "ad", period), graphTrend(account.id, period)]);
+async function liveDashboard(account: MetaAccount, period: Period, dateRange?: DateRange): Promise<DashboardSnapshot> {
+  const [campaignRows, adRows, trend] = await Promise.all([graphInsights(account.id, "campaign", period, dateRange), graphInsights(account.id, "ad", period, dateRange), graphTrend(account.id, period, dateRange)]);
   const campaignsLive = campaignRows.map(row => mapMetric(row, "campaign") as MetaCampaign);
   const adsLive = adRows.map(row => mapMetric(row, "ad") as MetaAd);
   const timestamp = new Date().toISOString(); runtime.lastSyncAt = timestamp; runtime.lastError = null;
-  const snapshot: DashboardSnapshot = { accountId: account.id, accountName: account.name, currency: account.currency, period, periodLabel: labels[period], partial: true, source: "meta_graph_api", connection: "live", connectionMessage: "Conectado à Meta Graph API", hasData: campaignsLive.length > 0 || adsLive.length > 0, lastSyncedAt: timestamp, lastWebhookAt: runtime.lastWebhookAt, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken), campaigns: campaignsLive, ads: adsLive, trend };
-  runtime.snapshots.set(`${account.id}:${period}`, snapshot); return snapshot;
+  const snapshot: DashboardSnapshot = { accountId: account.id, accountName: account.name, currency: account.currency, period, periodLabel: rangeLabel(period, dateRange), dateRange, partial: true, source: "meta_graph_api", connection: "live", connectionMessage: "Conectado à Meta Graph API", hasData: campaignsLive.length > 0 || adsLive.length > 0, lastSyncedAt: timestamp, lastWebhookAt: runtime.lastWebhookAt, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken), campaigns: campaignsLive, ads: adsLive, trend };
+  runtime.snapshots.set(`${account.id}:${periodKey(period, dateRange)}`, snapshot); return snapshot;
 }
 
-export async function getDashboard(accountId: string, period: Period, forceRefresh = false): Promise<DashboardSnapshot> {
+export async function getDashboard(accountId: string, period: Period, forceRefresh = false, dateRange?: DateRange): Promise<DashboardSnapshot> {
+  if (period === "custom" && !validateDateRange(dateRange)) throw new Error("Informe um intervalo personalizado válido.");
   const account = (runtime.accounts ?? snapshotAccounts).find(item => item.id === accountId) ?? snapshotAccounts.find(item => item.id === accountId) ?? snapshotAccounts[0];
   if (hasLiveCredentials()) {
-    const cached = runtime.snapshots.get(`${account.id}:${period}`);
+    const cached = runtime.snapshots.get(`${account.id}:${periodKey(period, dateRange)}`);
     if (!forceRefresh && cached) return { ...cached, lastWebhookAt: runtime.lastWebhookAt };
-    try { return await liveDashboard(account, period); } catch (error) { runtime.lastError = error instanceof Error ? error.message : "Erro na Meta Graph API"; }
+    try { return await liveDashboard(account, period, dateRange); } catch (error) { runtime.lastError = error instanceof Error ? error.message : "Erro na Meta Graph API"; }
   }
   const hasData = account.id === snapshotAccounts[0].id;
-  const snapshot: DashboardSnapshot = { accountId: account.id, accountName: account.name, currency: account.currency, period, periodLabel: labels[period], partial: true, source: "snapshot", connection: runtime.lastError ? "error" : "snapshot", connectionMessage: hasLiveCredentials() ? `Falha na Meta Graph API: ${runtime.lastError}` : "Snapshot local — configure META_ACCESS_TOKEN para dados live", hasData, lastSyncedAt: runtime.lastSyncAt, lastWebhookAt: runtime.lastWebhookAt, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken), campaigns: hasData ? campaignsByPeriod[period] : [], ads: hasData && period === "last_30d" ? snapshotAds : [], trend: hasData ? fallbackTrend : [] };
-  runtime.snapshots.set(`${account.id}:${period}`, snapshot); return snapshot;
+  const fallbackPeriod: Exclude<Period, "custom"> = period === "custom" ? "last_30d" : period;
+  const snapshot: DashboardSnapshot = { accountId: account.id, accountName: account.name, currency: account.currency, period, periodLabel: rangeLabel(period, dateRange), dateRange, partial: true, source: "snapshot", connection: runtime.lastError ? "error" : "snapshot", connectionMessage: hasLiveCredentials() ? `Falha na Meta Graph API: ${runtime.lastError}` : "Snapshot local — configure META_ACCESS_TOKEN para dados live", hasData, lastSyncedAt: runtime.lastSyncAt, lastWebhookAt: runtime.lastWebhookAt, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken), campaigns: hasData ? campaignsByPeriod[fallbackPeriod] : [], ads: hasData && fallbackPeriod === "last_30d" ? snapshotAds : [], trend: hasData ? fallbackTrend : [] };
+  runtime.snapshots.set(`${account.id}:${periodKey(period, dateRange)}`, snapshot); return snapshot;
 }
 
-export async function syncAccount(accountId: string, period: Period) { if (hasLiveCredentials()) await listAccounts(); return getDashboard(accountId, period, true); }
+export async function syncAccount(accountId: string, period: Period, dateRange?: DateRange) { if (hasLiveCredentials()) await listAccounts(); return getDashboard(accountId, period, true, dateRange); }
 export function markWebhookReceived() { runtime.lastWebhookAt = new Date().toISOString(); runtime.snapshots.clear(); }
 export function getMetaWebhookVerifyToken() { return ENV.metaWebhookVerifyToken; }
 export function getConnectionStatus() { return { configured: hasLiveCredentials(), state: runtime.lastError ? "error" as const : hasLiveCredentials() ? "live" as const : "snapshot" as const, lastSyncedAt: runtime.lastSyncAt, lastWebhookAt: runtime.lastWebhookAt, lastError: runtime.lastError, webhookConfigured: Boolean(ENV.metaWebhookVerifyToken) }; }
