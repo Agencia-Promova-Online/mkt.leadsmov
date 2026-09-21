@@ -41,14 +41,16 @@ export const appRouter = router({
     list: protectedProcedure.query(({ ctx }) => listShareLinks(ctx.user.openId)),
     create: protectedProcedure.input(z.object({ name: z.string().min(2).max(160), accountIds: z.array(z.string().min(1)).min(1), period: periodSchema, dateRange: dateRangeSchema.nullable().optional(), settings: shareSettingsSchema, expiresAt: z.string().datetime().nullable() })).mutation(async ({ ctx, input }) => { const accounts = await listAccounts(); const allowed = new Set(accounts.map(account => account.id)); if (input.accountIds.some(accountId => !allowed.has(accountId))) throw new TRPCError({ code: "BAD_REQUEST", message: "Uma ou mais contas selecionadas não estão disponíveis para este gestor." }); return createShareLink({ ...input, customSince: input.dateRange?.since ?? null, customUntil: input.dateRange?.until ?? null, expiresAt: input.expiresAt ? new Date(input.expiresAt) : null, createdByOpenId: ctx.user.openId }); }),
     revoke: protectedProcedure.input(z.object({ token: z.string().min(20) })).mutation(({ ctx, input }) => revokeShareLink(input.token, ctx.user.openId)),
-    publicView: publicProcedure.input(z.object({ token: z.string().min(20) })).query(async ({ input }) => {
+    publicView: publicProcedure.input(z.object({ token: z.string().min(20), period: periodSchema.optional(), dateRange: dateRangeSchema.nullable().optional() }).superRefine((value, ctx) => { if (value.period === "custom" && !value.dateRange) ctx.addIssue({ code: "custom", path: ["dateRange"], message: "Informe a data inicial e final." }); if (value.dateRange && value.dateRange.since > value.dateRange.until) ctx.addIssue({ code: "custom", path: ["dateRange"], message: "A data inicial deve ser anterior à final." }); })).query(async ({ input }) => {
       const link = await resolveShareLink(input.token);
       if (!link) throw new TRPCError({ code: "NOT_FOUND", message: "Este link não existe, expirou ou foi revogado." });
+      const effectivePeriod = input.period ?? link.period;
+      const effectiveRange = input.period ? (input.dateRange ?? undefined) : (link.customSince && link.customUntil ? { since: link.customSince, until: link.customUntil } : undefined);
       const available = new Set((await listAccounts()).map(account => account.id));
       const scopedAccountIds = link.accountIds.filter(accountId => available.has(accountId));
       if (!scopedAccountIds.length) throw new TRPCError({ code: "NOT_FOUND", message: "Nenhuma das contas autorizadas está disponível no momento." });
-      const snapshots = await Promise.all(scopedAccountIds.map(accountId => getDashboard(accountId, link.period, false, link.customSince && link.customUntil ? { since: link.customSince, until: link.customUntil } : undefined)));
-      return { link: { ...link, accountIds: scopedAccountIds }, snapshots };
+      const snapshots = await Promise.all(scopedAccountIds.map(accountId => getDashboard(accountId, effectivePeriod, false, effectiveRange)));
+      return { link: { ...link, accountIds: scopedAccountIds, period: effectivePeriod, customSince: effectiveRange?.since ?? null, customUntil: effectiveRange?.until ?? null }, snapshots };
     }),
   }),
 });
