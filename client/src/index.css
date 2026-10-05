@@ -418,3 +418,13 @@
   .preview-error span { max-width: 430px; font-size: 12px; }
   @media (max-width: 640px) { .preview-modal-backdrop { padding: 12px; } .preview-modal-header { padding: 16px; } .preview-modal-body { padding: 12px; } }
 }
+
+
+@layer components {
+  .ads-table-scroll { cursor: grab; scrollbar-width: thin; scrollbar-color: #456789 #0a1423; overscroll-behavior-x: contain; touch-action: pan-y; user-select: none; }
+  .ads-table-scroll:active { cursor: grabbing; }
+  .ads-table-scroll::-webkit-scrollbar { height: 9px; }
+  .ads-table-scroll::-webkit-scrollbar-track { background: #0a1423; border-radius: 999px; }
+  .ads-table-scroll::-webkit-scrollbar-thumb { background: linear-gradient(90deg, #385575, #6c78b2); border: 2px solid #0a1423; border-radius: 999px; }
+  .ads-table-scroll::-webkit-scrollbar-thumb:hover { background: #8fe6ff; }
+}
