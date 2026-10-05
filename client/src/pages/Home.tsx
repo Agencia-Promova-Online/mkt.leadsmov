@@ -224,6 +224,8 @@ export default function Home() {
   const metricText = (value: number | null | undefined, formatter: (value: number) => string) => value === null || value === undefined ? "N/A" : formatter(value);
   const handleAdsPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("button, input, a, select, textarea")) return;
     adsScrollDrag.current = { active: true, startX: event.clientX, scrollLeft: event.currentTarget.scrollLeft };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
