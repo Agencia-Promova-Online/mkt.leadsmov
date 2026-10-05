@@ -385,3 +385,19 @@
   @media (max-width: 820px) { .settings-page { padding: 28px 18px 44px; } .settings-page .page-heading { gap: 16px; } .settings-grid { grid-template-columns: 1fr; } .settings-info-card { order: 2; } }
   @media (max-width: 520px) { .settings-page { padding: 24px 14px 36px; } .settings-card { padding: 18px; } .settings-card-heading { gap: 10px; margin-bottom: 19px; } .settings-card-heading h3, .settings-info-card h3 { font-size: 16px; } .settings-status { align-self: flex-start; } .settings-detail-row { grid-template-columns: 1fr; gap: 5px; } .settings-detail-row strong { text-align: left; } }
 }
+
+@layer components {
+  .table-header-button { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0; border: 0; color: inherit; background: transparent; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+  .table-header-button:hover { color: #bcefff; }
+  .table-header-button svg { color: #607694; transition: color 160ms ease, transform 160ms ease; }
+  .table-header-button:hover svg, .table-sort-active { color: #8fe6ff !important; }
+  .column-filter-input { display: block; width: 100%; min-width: 96px; box-sizing: border-box; margin-top: 7px; padding: 6px 7px; border: 1px solid #365273; border-radius: 6px; outline: none; color: #e8f1fb; background: #0b1728; font-size: 10px; font-weight: 400; }
+  .column-filter-input:focus { border-color: #8fe6ff; box-shadow: 0 0 0 2px rgba(143, 230, 255, .1); }
+  .ads-filter-hint { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 0 18px; border-bottom: 1px solid #1d2e47; color: #71849e; font-size: 10px; }
+  .ads-filter-hint strong { color: #b7d8e8; font-weight: 700; }
+  .ads-filter-hint .text-button { display: inline-flex; align-items: center; gap: 4px; color: #8fe6ff; font-size: 10px; }
+  .campaign-column { max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .preview-link { display: inline-flex; align-items: center; gap: 5px; color: #8fe6ff; font-size: 11px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+  .preview-link:hover { color: #d5f8ff; text-decoration: underline; }
+  @media (max-width: 760px) { .ads-filter-hint { align-items: flex-start; flex-direction: column; gap: 5px; padding: 10px 14px; } .column-filter-input { min-width: 84px; } }
+}

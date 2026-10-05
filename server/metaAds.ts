@@ -30,7 +30,7 @@ export type MetaCampaign = {
   roas: number | null;
 };
 
-export type MetaAd = MetaCampaign & { adset: string; confidence: "strong" | "medium" | "small" };
+export type MetaAd = MetaCampaign & { adset: string; campaignName: string; previewUrl?: string; confidence: "strong" | "medium" | "small" };
 
 export type DashboardSnapshot = {
   accountId: string;
@@ -52,7 +52,7 @@ export type DashboardSnapshot = {
   trend: Array<{ label: string; amountSpent: number; allClicks: number; impressions: number }>;
 };
 
-type GraphInsight = Record<string, unknown> & { id?: string; campaign_id?: string; ad_id?: string; campaign_name?: string; ad_name?: string; adset_name?: string };
+type GraphInsight = Record<string, unknown> & { id?: string; campaign_id?: string; ad_id?: string; campaign_name?: string; ad_name?: string; adset_name?: string; effective_status?: string; campaign_effective_status?: string };
 type GraphAccount = { id: string; name?: string; currency?: string; account_status?: number; business_name?: string };
 
 const snapshotAccounts: MetaAccount[] = [
@@ -96,11 +96,11 @@ const campaignsByPeriod: Record<Exclude<Period, "custom">, MetaCampaign[]> = {
 };
 
 const snapshotAds: MetaAd[] = [
-  { ...campaigns[0], name: "[ADS 04]", shortName: "ADS 04", adset: "[EUA] · Remarketing", impressions: 10514, allClicks: 224, amountSpent: 1147.61, ctr: 2.130493, confidence: "strong" },
-  { ...campaigns[1], name: "[AD 01] [Caterpillar 416]", shortName: "Caterpillar 416", adset: "[EUA] · Máquina", impressions: 49036, allClicks: 1190, amountSpent: 2944.13, ctr: 2.426788, confidence: "strong" },
-  { ...campaigns[1], name: "[AD 08] [Retroescavadeira Case 580N]", shortName: "Case 580N", adset: "[EUA] · Máquina", impressions: 1079, allClicks: 42, amountSpent: 54.36, ctr: 3.892493, confidence: "medium" },
-  { ...campaigns[3], name: "[AD 05] [Escavadeira Volvo EC140DL]", shortName: "EC140DL", adset: "[EUROPA] · Inglaterra", impressions: 134, allClicks: 7, amountSpent: 5.34, ctr: 5.223881, confidence: "small" },
-  { ...campaigns[2], name: "[AD 05] · Instagram", shortName: "AD 05 · IG", adset: "[ASIA] · Instagram", impressions: 165882, allClicks: 2908, amountSpent: 182.08, ctr: 1.753053, confidence: "strong" },
+  { ...campaigns[0], name: "[ADS 04]", shortName: "ADS 04", adset: "[EUA] · Remarketing", impressions: 10514, allClicks: 224, amountSpent: 1147.61, ctr: 2.130493, campaignName: campaigns[0].name, confidence: "strong" },
+  { ...campaigns[1], name: "[AD 01] [Caterpillar 416]", shortName: "Caterpillar 416", adset: "[EUA] · Máquina", impressions: 49036, allClicks: 1190, amountSpent: 2944.13, ctr: 2.426788, campaignName: campaigns[0].name, confidence: "strong" },
+  { ...campaigns[1], name: "[AD 08] [Retroescavadeira Case 580N]", shortName: "Case 580N", adset: "[EUA] · Máquina", impressions: 1079, allClicks: 42, amountSpent: 54.36, ctr: 3.892493, campaignName: campaigns[1].name, confidence: "medium" },
+  { ...campaigns[3], name: "[AD 05] [Escavadeira Volvo EC140DL]", shortName: "EC140DL", adset: "[EUROPA] · Inglaterra", impressions: 134, allClicks: 7, amountSpent: 5.34, ctr: 5.223881, campaignName: campaigns[3].name, confidence: "small" },
+  { ...campaigns[2], name: "[AD 05] · Instagram", shortName: "AD 05 · IG", adset: "[ASIA] · Instagram", impressions: 165882, allClicks: 2908, amountSpent: 182.08, ctr: 1.753053, campaignName: campaigns[2].name, confidence: "strong" },
 ];
 
 const fallbackTrend = [300.15, 195.99, 171.25, 204.5, 245.84, 251.03, 243.4, 325.38, 423.32, 410.43, 304.01, 329.64, 385.96, 439.66, 352.22, 397.34, 401.26, 413.25, 364.16, 359.93, 354.8, 392.65, 329.06, 219.34].map((amountSpent, index) => ({ label: `Janela ${String(index + 1).padStart(2, "0")}`, amountSpent, allClicks: Math.round(amountSpent * 1.75), impressions: Math.round(amountSpent * 145) }));
@@ -126,7 +126,7 @@ function roasFor(row: GraphInsight) {
 function mapMetric(row: GraphInsight, level: "campaign" | "ad"): MetaCampaign | MetaAd {
   const spend = parseNumber(row.spend); const impressions = parseNumber(row.impressions); const clicks = parseNumber(row.clicks ?? row.all_clicks); const results = resultFor(row); const name = String(level === "ad" ? row.ad_name ?? row.name ?? row.ad_id ?? "Anúncio" : row.campaign_name ?? row.name ?? row.campaign_id ?? "Campanha");
   const base: MetaCampaign = { id: String(level === "ad" ? row.ad_id ?? row.id ?? "" : row.campaign_id ?? row.id ?? ""), name, shortName: name.length > 28 ? name.slice(0, 25) + "…" : name, impressions, allClicks: clicks, amountSpent: spend, ctr: parseNumber(row.ctr) || (impressions ? clicks / impressions * 100 : 0), status: String(row.campaign_effective_status ?? row.effective_status ?? "ACTIVE").toUpperCase() === "ACTIVE" ? "active" : "paused", results: results || null, costPerResult: results > 0 ? spend / results : null, roas: roasFor(row) };
-  return level === "ad" ? { ...base, adset: String(row.adset_name ?? row.adset_id ?? "Conjunto"), confidence: impressions >= 10000 ? "strong" : impressions >= 1000 ? "medium" : "small" } : base;
+  return level === "ad" ? { ...base, adset: String(row.adset_name ?? row.adset_id ?? "Conjunto"), campaignName: String(row.campaign_name ?? "Campanha não informada"), previewUrl: row.ad_id ? `https://www.facebook.com/ads/manager/preview/?id=${encodeURIComponent(String(row.ad_id))}` : undefined, confidence: impressions >= 10000 ? "strong" : impressions >= 1000 ? "medium" : "small" } : base;
 }
 
 async function graphRequest<T>(path: string, params: Record<string, string | number | undefined> = {}): Promise<T> {
@@ -149,7 +149,7 @@ function periodKey(period: Period, dateRange?: DateRange) { return `${period}:${
 function rangeLabel(period: Period, dateRange?: DateRange) { return period === "custom" && dateRange ? `${dateRange.since.split("-").reverse().join("/")} – ${dateRange.until.split("-").reverse().join("/")}` : labels[period]; }
 
 async function graphInsights(accountId: string, level: "campaign" | "ad", period: Period, dateRange?: DateRange) {
-  const fields = "campaign_id,campaign_name,ad_id,ad_name,adset_id,adset_name,impressions,clicks,spend,ctr,actions,cost_per_action_type,action_values,purchase_roas";
+  const fields = "campaign_id,campaign_name,ad_id,ad_name,adset_id,adset_name,impressions,clicks,spend,ctr,actions,cost_per_action_type,action_values,purchase_roas,effective_status,campaign_effective_status";
   const response = await graphRequest<{ data?: GraphInsight[] }>(`${accountPath(accountId)}/insights`, { level, date_preset: period === "custom" ? undefined : period, time_range: rangeParam(period, dateRange), fields, limit: 100 });
   return response.data ?? [];
 }
