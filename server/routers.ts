@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
-import { aggregateSnapshots, generateAiSummary, getAllDashboards, getConnectionStatus, getDashboard, listAccounts, syncAccount } from "./metaAds";
+import { aggregateSnapshots, generateAiSummary, getAllDashboards, getConnectionStatus, getDashboard, getCreativePreview, listAccounts, syncAccount } from "./metaAds";
 import { createShareLink, listShareLinks, resolveShareLink, revokeShareLink } from "./shareLinksDb";
 import { getMetaSettingsSummary, saveMetaAccessToken } from "./metaSettings";
 
@@ -28,6 +28,7 @@ export const appRouter = router({
     status: publicProcedure.query(() => getConnectionStatus()),
     dashboard: publicProcedure.input(dashboardInput).query(({ input }) => input.accountId === "__all__" ? getAllDashboards(input.period, input.dateRange ?? undefined) : getDashboard(input.accountId, input.period, false, input.dateRange ?? undefined)),
     sync: publicProcedure.input(dashboardInput).mutation(({ input }) => input.accountId === "__all__" ? getAllDashboards(input.period, input.dateRange ?? undefined, true) : syncAccount(input.accountId, input.period, input.dateRange ?? undefined)),
+    creativePreview: publicProcedure.input(z.object({ accountId: z.string().min(1), adId: z.string().min(1), adFormat: z.string().default("MOBILE_FEED_STANDARD") })).query(({ input }) => getCreativePreview(input.accountId, input.adId, input.adFormat)),
     aiSummary: publicProcedure.input(dashboardInput).query(async ({ input }) => {
       const snapshot = await getDashboard(input.accountId, input.period, false, input.dateRange ?? undefined);
       return { text: await generateAiSummary(snapshot), generatedAt: new Date().toISOString(), source: "built-in-llm" as const };

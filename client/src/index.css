@@ -401,3 +401,20 @@
   .preview-link:hover { color: #d5f8ff; text-decoration: underline; }
   @media (max-width: 760px) { .ads-filter-hint { align-items: flex-start; flex-direction: column; gap: 5px; padding: 10px 14px; } .column-filter-input { min-width: 84px; } }
 }
+
+
+@layer components {
+  .preview-button { border: 0; background: transparent; cursor: pointer; font: inherit; }
+  .preview-modal-backdrop { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(2, 7, 18, .82); backdrop-filter: blur(8px); }
+  .preview-modal { width: min(720px, 100%); max-height: min(860px, 92vh); overflow: hidden; border: 1px solid #304666; border-radius: 18px; background: #0b1424; box-shadow: 0 24px 80px rgba(0,0,0,.55); }
+  .preview-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 22px; border-bottom: 1px solid #20334e; }
+  .preview-modal-header h2 { margin: 3px 0 5px; color: #f1f7ff; font-size: 18px; }
+  .preview-modal-header p:not(.section-eyebrow) { margin: 0; color: #7f94af; font-size: 11px; }
+  .preview-modal-body { min-height: 260px; max-height: calc(92vh - 105px); overflow: auto; display: flex; align-items: center; justify-content: center; padding: 20px; background: #070e1a; }
+  .meta-iframe-shell { width: min(420px, 100%); min-height: 420px; overflow: hidden; border-radius: 12px; background: white; }
+  .meta-iframe-shell iframe { display: block; width: 100%; min-height: 520px; border: 0; }
+  .preview-loading, .preview-error { display: flex; flex-direction: column; align-items: center; gap: 10px; color: #9bb0c7; text-align: center; }
+  .preview-error strong { color: #ffd4d4; }
+  .preview-error span { max-width: 430px; font-size: 12px; }
+  @media (max-width: 640px) { .preview-modal-backdrop { padding: 12px; } .preview-modal-header { padding: 16px; } .preview-modal-body { padding: 12px; } }
+}

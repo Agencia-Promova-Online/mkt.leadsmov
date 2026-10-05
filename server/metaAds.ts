@@ -154,6 +154,23 @@ async function graphInsights(accountId: string, level: "campaign" | "ad", period
   const response = await graphRequest<{ data?: GraphInsight[] }>(`${accountPath(accountId)}/insights`, { level, date_preset: period === "custom" ? undefined : period, time_range: rangeParam(period, dateRange), fields, limit: 100 });
   return response.data ?? [];
 }
+export type CreativePreview = { creativeId: string; creativeName: string; iframeHtml: string; adFormat: string };
+
+export async function getCreativePreview(accountId: string, adId: string, adFormat = "MOBILE_FEED_STANDARD"): Promise<CreativePreview> {
+  const adsResponse = await graphRequest<{ data?: Array<{ id?: string; creative?: { id?: string; name?: string } }> }>(`${accountPath(accountId)}/ads`, {
+    fields: "id,creative{id,name}",
+    limit: 500,
+  });
+  const ad = (adsResponse.data ?? []).find(item => String(item.id ?? "") === adId);
+  const creativeId = ad?.creative?.id;
+  if (!creativeId) throw new Error("A Meta não retornou o criativo associado a este anúncio.");
+
+  const previewResponse = await graphRequest<{ data?: Array<{ body?: string }> }>(`${creativeId}/previews`, { ad_format: adFormat });
+  const iframeHtml = previewResponse.data?.[0]?.body;
+  if (!iframeHtml) throw new Error("A Meta não retornou o player de prévia para este criativo.");
+  return { creativeId, creativeName: ad?.creative?.name ?? "Criativo sem nome", iframeHtml, adFormat };
+}
+
 async function graphTrend(accountId: string, period: Period, dateRange?: DateRange) {
   try {
     const response = await graphRequest<{ data?: GraphInsight[] }>(`${accountPath(accountId)}/insights`, { level: "account", time_increment: 1, date_preset: period === "custom" ? undefined : period, time_range: rangeParam(period, dateRange), fields: "date_start,impressions,clicks,spend", limit: 100 });
