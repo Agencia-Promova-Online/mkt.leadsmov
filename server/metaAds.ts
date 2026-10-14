@@ -26,6 +26,8 @@ export type MetaCampaign = {
   ctr: number;
   status: "active" | "paused";
   results: number | null;
+  formLeads?: number | null;
+  conversations?: number | null;
   costPerResult: number | null;
   roas: number | null;
 };
@@ -112,11 +114,18 @@ const apiVersion = ENV.metaGraphApiVersion || "v26.0";
 const accountPath = (id: string) => id.startsWith("act_") ? id : `act_${id}`;
 
 function parseNumber(value: unknown) { const number = Number(value); return Number.isFinite(number) ? number : 0; }
-function actionsValue(row: GraphInsight, keys: string[]) {
+function matchedActionTotal(row: GraphInsight, keys: string[]) {
   const actions = Array.isArray(row.actions) ? row.actions as Array<{ action_type?: string; value?: string }> : [];
-  return actions.filter(action => keys.includes(action.action_type ?? "")).reduce((sum, action) => sum + parseNumber(action.value), 0);
+  const matched = actions.filter(action => keys.includes(action.action_type ?? ""));
+  return matched.length ? matched.reduce((sum, action) => sum + parseNumber(action.value), 0) : null;
 }
-function resultFor(row: GraphInsight) { return actionsValue(row, ["lead", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead", "purchase", "omni_purchase", "complete_registration", "messaging_conversation_started_7d", "contact_total"]); }
+const formActionTypes = ["lead", "leadgen_grouped", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead", "complete_registration"];
+const conversationActionTypes = ["messaging_conversation_started", "messaging_conversation_started_7d", "onsite_conversion.messaging_conversation_started_7d", "contact_total"];
+function conversionMetricsFor(row: GraphInsight) {
+  const formLeads = matchedActionTotal(row, formActionTypes);
+  const conversations = matchedActionTotal(row, conversationActionTypes);
+  return { formLeads, conversations, results: formLeads === null && conversations === null ? null : (formLeads ?? 0) + (conversations ?? 0) };
+}
 function roasFor(row: GraphInsight) {
   const direct = Array.isArray(row.purchase_roas) ? parseNumber((row.purchase_roas as Array<{ value?: string }>)[0]?.value) : parseNumber(row.purchase_roas);
   if (direct > 0) return direct;
@@ -125,8 +134,8 @@ function roasFor(row: GraphInsight) {
   return spend > 0 && values > 0 ? values / spend : null;
 }
 function mapMetric(row: GraphInsight, level: "campaign" | "ad"): MetaCampaign | MetaAd {
-  const spend = parseNumber(row.spend); const impressions = parseNumber(row.impressions); const clicks = parseNumber(row.clicks ?? row.all_clicks); const results = resultFor(row); const name = String(level === "ad" ? row.ad_name ?? row.name ?? row.ad_id ?? "Anúncio" : row.campaign_name ?? row.name ?? row.campaign_id ?? "Campanha");
-  const base: MetaCampaign = { id: String(level === "ad" ? row.ad_id ?? row.id ?? "" : row.campaign_id ?? row.id ?? ""), name, shortName: name.length > 28 ? name.slice(0, 25) + "…" : name, impressions, allClicks: clicks, amountSpent: spend, ctr: parseNumber(row.ctr) || (impressions ? clicks / impressions * 100 : 0), status: String(row.campaign_effective_status ?? row.effective_status ?? "ACTIVE").toUpperCase() === "ACTIVE" ? "active" : "paused", results: results || null, costPerResult: results > 0 ? spend / results : null, roas: roasFor(row) };
+  const spend = parseNumber(row.spend); const impressions = parseNumber(row.impressions); const clicks = parseNumber(row.clicks ?? row.all_clicks); const conversions = conversionMetricsFor(row); const name = String(level === "ad" ? row.ad_name ?? row.name ?? row.ad_id ?? "Anúncio" : row.campaign_name ?? row.name ?? row.campaign_id ?? "Campanha");
+  const base: MetaCampaign = { id: String(level === "ad" ? row.ad_id ?? row.id ?? "" : row.campaign_id ?? row.id ?? ""), name, shortName: name.length > 28 ? name.slice(0, 25) + "…" : name, impressions, allClicks: clicks, amountSpent: spend, ctr: parseNumber(row.ctr) || (impressions ? clicks / impressions * 100 : 0), status: String(row.campaign_effective_status ?? row.effective_status ?? "ACTIVE").toUpperCase() === "ACTIVE" ? "active" : "paused", results: conversions.results, formLeads: conversions.formLeads, conversations: conversions.conversations, costPerResult: conversions.results && conversions.results > 0 ? spend / conversions.results : null, roas: roasFor(row) };
   return level === "ad" ? { ...base, adset: String(row.adset_name ?? row.adset_id ?? "Conjunto"), campaignName: String(row.campaign_name ?? "Campanha não informada"), previewUrl: row.ad_id ? `https://www.facebook.com/ads/manager/preview/?id=${encodeURIComponent(String(row.ad_id))}` : undefined, confidence: impressions >= 10000 ? "strong" : impressions >= 1000 ? "medium" : "small" } : base;
 }
 
@@ -211,10 +220,12 @@ export function aggregateSnapshots(snapshots: DashboardSnapshot[], period: Perio
       if (!current) campaignMap.set(key, { ...item });
       else {
         const results = current.results !== null && item.results !== null ? (current.results ?? 0) + (item.results ?? 0) : null;
+        const formLeads = current.formLeads !== null && item.formLeads !== null ? (current.formLeads ?? 0) + (item.formLeads ?? 0) : null;
+        const conversations = current.conversations !== null && item.conversations !== null ? (current.conversations ?? 0) + (item.conversations ?? 0) : null;
         const spend = current.amountSpent + item.amountSpent;
         const impressions = current.impressions + item.impressions;
         const clicks = current.allClicks + item.allClicks;
-        campaignMap.set(key, { ...current, impressions, allClicks: clicks, amountSpent: spend, ctr: impressions ? clicks / impressions * 100 : 0, results, costPerResult: results ? spend / results : null, roas: current.roas !== null && item.roas !== null ? (current.roas ?? 0) + (item.roas ?? 0) : null });
+        campaignMap.set(key, { ...current, impressions, allClicks: clicks, amountSpent: spend, ctr: impressions ? clicks / impressions * 100 : 0, results, formLeads, conversations, costPerResult: results ? spend / results : null, roas: current.roas !== null && item.roas !== null ? (current.roas ?? 0) + (item.roas ?? 0) : null });
       }
     }
     for (const item of snapshot.ads) {
@@ -223,10 +234,12 @@ export function aggregateSnapshots(snapshots: DashboardSnapshot[], period: Perio
       if (!current) adMap.set(key, { ...item });
       else {
         const results = current.results !== null && item.results !== null ? (current.results ?? 0) + (item.results ?? 0) : null;
+        const formLeads = current.formLeads !== null && item.formLeads !== null ? (current.formLeads ?? 0) + (item.formLeads ?? 0) : null;
+        const conversations = current.conversations !== null && item.conversations !== null ? (current.conversations ?? 0) + (item.conversations ?? 0) : null;
         const spend = current.amountSpent + item.amountSpent;
         const impressions = current.impressions + item.impressions;
         const clicks = current.allClicks + item.allClicks;
-        adMap.set(key, { ...current, impressions, allClicks: clicks, amountSpent: spend, ctr: impressions ? clicks / impressions * 100 : 0, results, costPerResult: results ? spend / results : null, roas: current.roas !== null && item.roas !== null ? (current.roas ?? 0) + (item.roas ?? 0) : null });
+        adMap.set(key, { ...current, impressions, allClicks: clicks, amountSpent: spend, ctr: impressions ? clicks / impressions * 100 : 0, results, formLeads, conversations, costPerResult: results ? spend / results : null, roas: current.roas !== null && item.roas !== null ? (current.roas ?? 0) + (item.roas ?? 0) : null });
       }
     }
     for (const point of snapshot.trend) {
