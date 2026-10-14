@@ -10,6 +10,8 @@ describe("meta dashboard backend", () => {
     expect(last7d.periodLabel).toBe("Últimos 7 dias");
     expect(last30d.periodLabel).toBe("Últimos 30 dias");
     expect(last90d.periodLabel).toBe("Últimos 90 dias");
+    for (const campaign of last7d.campaigns) expect(campaign.results).toBe(campaign.formLeads);
+    for (const campaign of last30d.campaigns) expect(campaign.results).toBe(campaign.formLeads);
     if (last7d.source === "meta_graph_api") {
       expect(last30d.source).toBe("meta_graph_api");
       expect(last90d.source).toBe("meta_graph_api");

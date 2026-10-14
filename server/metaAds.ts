@@ -119,12 +119,12 @@ function matchedActionTotal(row: GraphInsight, keys: string[]) {
   const matched = actions.filter(action => keys.includes(action.action_type ?? ""));
   return matched.length ? matched.reduce((sum, action) => sum + parseNumber(action.value), 0) : null;
 }
-const formActionTypes = ["lead", "leadgen_grouped", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead", "complete_registration"];
+const formActionTypes = ["lead", "leadgen_grouped", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead"];
 const conversationActionTypes = ["messaging_conversation_started", "messaging_conversation_started_7d", "onsite_conversion.messaging_conversation_started_7d", "contact_total"];
 function conversionMetricsFor(row: GraphInsight) {
   const formLeads = matchedActionTotal(row, formActionTypes);
   const conversations = matchedActionTotal(row, conversationActionTypes);
-  return { formLeads, conversations, results: formLeads === null && conversations === null ? null : (formLeads ?? 0) + (conversations ?? 0) };
+  return { formLeads, conversations, results: formLeads };
 }
 function roasFor(row: GraphInsight) {
   const direct = Array.isArray(row.purchase_roas) ? parseNumber((row.purchase_roas as Array<{ value?: string }>)[0]?.value) : parseNumber(row.purchase_roas);
