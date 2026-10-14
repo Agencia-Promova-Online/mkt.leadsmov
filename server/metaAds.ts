@@ -119,11 +119,21 @@ function matchedActionTotal(row: GraphInsight, keys: string[]) {
   const matched = actions.filter(action => keys.includes(action.action_type ?? ""));
   return matched.length ? matched.reduce((sum, action) => sum + parseNumber(action.value), 0) : null;
 }
-const formActionTypes = ["lead", "leadgen_grouped", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead"];
-const conversationActionTypes = ["messaging_conversation_started", "messaging_conversation_started_7d", "onsite_conversion.messaging_conversation_started_7d", "contact_total"];
-function conversionMetricsFor(row: GraphInsight) {
-  const formLeads = matchedActionTotal(row, formActionTypes);
-  const conversations = matchedActionTotal(row, conversationActionTypes);
+function firstAvailableActionTotal(row: GraphInsight, preferredTypes: string[]) {
+  const actions = Array.isArray(row.actions) ? row.actions as Array<{ action_type?: string; value?: string }> : [];
+  for (const type of preferredTypes) {
+    const matched = actions.filter(action => action.action_type === type);
+    if (matched.length) return matched.reduce((sum, action) => sum + parseNumber(action.value), 0);
+  }
+  return null;
+}
+// A mesma conversão pode aparecer em aliases diferentes no retorno da Meta.
+// A coluna Resultados do Ads Manager usa um único tipo canônico; não somamos aliases.
+const formActionTypes = ["onsite_conversion.lead_grouped", "leadgen_grouped", "lead", "offsite_conversion.fb_pixel_lead"];
+const conversationActionTypes = ["onsite_conversion.messaging_conversation_started_7d", "messaging_conversation_started_7d", "messaging_conversation_started", "contact_total"];
+export function conversionMetricsFor(row: GraphInsight) {
+  const formLeads = firstAvailableActionTotal(row, formActionTypes);
+  const conversations = firstAvailableActionTotal(row, conversationActionTypes);
   return { formLeads, conversations, results: formLeads };
 }
 function roasFor(row: GraphInsight) {
@@ -160,7 +170,7 @@ function rangeLabel(period: Period, dateRange?: DateRange) { return period === "
 
 async function graphInsights(accountId: string, level: "campaign" | "ad", period: Period, dateRange?: DateRange) {
   const fields = "campaign_id,campaign_name,ad_id,ad_name,adset_id,adset_name,impressions,clicks,spend,ctr,actions,cost_per_action_type,action_values,purchase_roas";
-  const response = await graphRequest<{ data?: GraphInsight[] }>(`${accountPath(accountId)}/insights`, { level, date_preset: period === "custom" ? undefined : period, time_range: rangeParam(period, dateRange), fields, limit: 100 });
+  const response = await graphRequest<{ data?: GraphInsight[] }>(`${accountPath(accountId)}/insights`, { level, date_preset: period === "custom" ? undefined : period, time_range: rangeParam(period, dateRange), action_attribution_windows: JSON.stringify(["1d_click"]), fields, limit: 100 });
   return response.data ?? [];
 }
 export type CreativePreview = { creativeId: string; creativeName: string; iframeHtml: string; adFormat: string };

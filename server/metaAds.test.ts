@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { aggregateSnapshots, getConnectionStatus, getDashboard, listAccounts } from "./metaAds";
+import { aggregateSnapshots, conversionMetricsFor, getConnectionStatus, getDashboard, listAccounts } from "./metaAds";
 
 describe("meta dashboard backend", () => {
+  it("does not double-count aliases of the same form conversion", () => {
+    const metrics = conversionMetricsFor({ actions: [
+      { action_type: "lead", value: "18" },
+      { action_type: "onsite_conversion.lead_grouped", value: "18" },
+    ] });
+    expect(metrics.formLeads).toBe(18);
+    expect(metrics.results).toBe(18);
+  });
   it("returns period-specific snapshots in live mode or deterministic snapshots in fallback mode", async () => {
     const last7d = await getDashboard("act_619705543361326", "last_7d");
     const last30d = await getDashboard("act_619705543361326", "last_30d");
