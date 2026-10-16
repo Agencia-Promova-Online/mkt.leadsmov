@@ -153,6 +153,11 @@
   .metric-card:hover { transform: translateY(-2px); border-color: #354867; }
   .metric-card.violet::after { background: #a78bfa; }.metric-card.cyan::after { background: #67e8f9; }.metric-card.amber::after { background: #fbbf24; }.metric-card.emerald::after { background: #34d399; }
   .metric-icon { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 9px; background: #1a2942; color: #c4b5fd; }
+  .cost-metric-card { min-width: 0; }
+  .cost-mode-switch { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid #3a3d43; border-radius: 7px; background: rgba(7, 12, 21, .7); }
+  .cost-mode-switch button { border: 0; border-radius: 5px; padding: 4px 6px; color: #8792a4; background: transparent; font-size: 8px; font-weight: 700; white-space: nowrap; }
+  .cost-mode-switch button:hover { color: #f4f7fb; background: rgba(255,255,255,.06); }
+  .cost-mode-switch button.active { color: #17120a; background: #fbbf24; }
   .metric-card.cyan .metric-icon { color: #67e8f9; }.metric-card.amber .metric-icon { color: #fbbf24; }.metric-card.emerald .metric-icon { color: #34d399; }
   .metric-value { color: #f8fbff; font-family: "Space Grotesk", sans-serif; font-weight: 500; font-size: 26px; letter-spacing: -.04em; margin-top: 4px; }
   .trend { display: inline-flex; align-items: center; gap: 2px; font-size: 10px; font-weight: 700; }.trend-up { color: #6ee7b7; }.trend-down { color: #fbbf24; }
