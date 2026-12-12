@@ -181,8 +181,10 @@ function aggregateAdMetrics(name: string, items: AdMetric[]): CampaignMetric {
   const formValues = items.map(item => item.formLeads ?? item.results).filter((value): value is number => typeof value === "number");
   const conversationValues = items.map(item => item.conversations).filter((value): value is number => typeof value === "number");
   const roasValues = items.map(item => item.roas).filter((value): value is number => typeof value === "number");
-  const results = formValues.length === items.length ? formValues.reduce((sum, value) => sum + value, 0) : null;
-  const conversations = conversationValues.length === items.length ? conversationValues.reduce((sum, value) => sum + value, 0) : null;
+  // A Meta retorna null para anúncios sem conversões. O agrupamento deve somar
+  // os itens que têm valor e só usar N/A quando nenhum item retornou a métrica.
+  const results = formValues.length ? formValues.reduce((sum, value) => sum + value, 0) : null;
+  const conversations = conversationValues.length ? conversationValues.reduce((sum, value) => sum + value, 0) : null;
   return {
     name,
     shortName: name.length > 28 ? `${name.slice(0, 25)}…` : name,
