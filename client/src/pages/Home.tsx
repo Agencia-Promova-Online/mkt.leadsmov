@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import ShareLinksView from "./ShareLinksView";
 import MetaSettingsView from "./MetaSettingsView";
@@ -81,6 +81,7 @@ type CampaignMetric = {
 
 type AdMetric = CampaignMetric & {
   adset: string;
+  adsetId?: string;
   confidence: "strong" | "medium" | "small";
   results?: number | null;
   costPerResult?: number | null;
@@ -173,6 +174,31 @@ function SectionTitle({ eyebrow, title, detail, action }: { eyebrow: string; tit
   return <div className="flex items-end justify-between gap-4 mb-5"><div><p className="section-eyebrow">{eyebrow}</p><h2 className="section-title">{title}</h2>{detail && <p className="section-detail">{detail}</p>}</div>{action}</div>;
 }
 
+function aggregateAdMetrics(name: string, items: AdMetric[]): CampaignMetric {
+  const amountSpent = items.reduce((sum, item) => sum + item.amountSpent, 0);
+  const impressions = items.reduce((sum, item) => sum + item.impressions, 0);
+  const allClicks = items.reduce((sum, item) => sum + item.allClicks, 0);
+  const formValues = items.map(item => item.formLeads ?? item.results).filter((value): value is number => typeof value === "number");
+  const conversationValues = items.map(item => item.conversations).filter((value): value is number => typeof value === "number");
+  const roasValues = items.map(item => item.roas).filter((value): value is number => typeof value === "number");
+  const results = formValues.length === items.length ? formValues.reduce((sum, value) => sum + value, 0) : null;
+  const conversations = conversationValues.length === items.length ? conversationValues.reduce((sum, value) => sum + value, 0) : null;
+  return {
+    name,
+    shortName: name.length > 28 ? `${name.slice(0, 25)}…` : name,
+    impressions,
+    allClicks,
+    amountSpent,
+    ctr: impressions ? (allClicks / impressions) * 100 : 0,
+    status: items.some(item => item.status === "active") ? "active" : "paused",
+    results,
+    formLeads: results,
+    conversations,
+    costPerResult: results && results > 0 ? amountSpent / results : null,
+    roas: roasValues.length ? roasValues.reduce((sum, value) => sum + value, 0) / roasValues.length : null,
+  };
+}
+
 function CustomPeriodEmpty({ since, until, onApply }: { since: string; until: string; onApply: () => void }) { return <div className="empty-state custom-empty-state"><div className="empty-orbit"><CalendarDays size={24} /></div><p className="text-base font-semibold text-white">Escolha um intervalo para analisar</p><p className="max-w-md text-center text-sm text-slate-400">Selecione a data inicial e final acima e clique em Aplicar período para atualizar as métricas da conta.</p><button className="button-primary mt-3" disabled={!since || !until || since > until} onClick={onApply}><CheckCircle2 size={15} /> Aplicar período</button></div>; }
 
 function EmptyState({ account, onSync }: { account: Account; onSync: () => void }) {
@@ -190,6 +216,8 @@ export default function Home() {
   const [adSort, setAdSort] = useState<{ key: "name" | "campaignName" | "adset" | "status" | "amountSpent" | "impressions" | "allClicks" | "ctr" | "results" | "roas"; direction: "asc" | "desc" }>({ key: "ctr", direction: "desc" });
   const [adColumnFilter, setAdColumnFilter] = useState<"name" | "campaignName" | "adset" | "status" | null>(null);
   const [adFilterText, setAdFilterText] = useState("");
+  const [expandedCampaigns, setExpandedCampaigns] = useState<Set<string>>(new Set());
+  const [expandedAdsets, setExpandedAdsets] = useState<Set<string>>(new Set());
   const adsScrollDrag = useRef<{ active: boolean; startX: number; scrollLeft: number }>({ active: false, startX: 0, scrollLeft: 0 });
   const [previewAd, setPreviewAd] = useState<{ id: string; name: string } | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -276,6 +304,36 @@ export default function Home() {
       return adSort.direction === "asc" ? comparison : -comparison;
     });
   }, [activeAds, search, adColumnFilter, adFilterText, adSort]);
+  const adHierarchy = useMemo(() => {
+    const campaignsMap = new Map<string, Map<string, AdMetric[]>>();
+    displayedAds.forEach(item => {
+      const campaignName = item.campaignName ?? "Campanha não informada";
+      const campaign = campaignsMap.get(campaignName) ?? new Map<string, AdMetric[]>();
+      const adset = campaign.get(item.adset) ?? [];
+      campaign.set(item.adset, [...adset, item]);
+      campaignsMap.set(campaignName, campaign);
+    });
+    return Array.from(campaignsMap.entries()).map(([campaignName, adsets]) => ({
+      campaignName,
+      campaign: aggregateAdMetrics(campaignName, Array.from(adsets.values()).flat()),
+      adsets: Array.from(adsets.entries()).map(([adsetName, ads]) => ({ adsetName, adset: aggregateAdMetrics(adsetName, ads), ads })),
+    }));
+  }, [displayedAds]);
+  const toggleCampaign = (campaignName: string) => setExpandedCampaigns(current => {
+    const next = new Set(current);
+    if (next.has(campaignName)) next.delete(campaignName); else next.add(campaignName);
+    return next;
+  });
+  const toggleAdset = (key: string) => setExpandedAdsets(current => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  const expandAllHierarchy = () => {
+    setExpandedCampaigns(new Set(adHierarchy.map(item => item.campaignName)));
+    setExpandedAdsets(new Set(adHierarchy.flatMap(item => item.adsets.map(adset => `${item.campaignName}::${adset.adsetName}`))));
+  };
+  const collapseAllHierarchy = () => { setExpandedCampaigns(new Set()); setExpandedAdsets(new Set()); };
   const toggleAdColumn = (key: typeof adSort.key, filterable?: typeof adColumnFilter) => {
     setAdSort(current => current.key === key ? { key, direction: current.direction === "asc" ? "desc" : "asc" } : { key, direction: "desc" });
     if (filterable) setAdColumnFilter(current => current === filterable ? null : filterable);
@@ -371,7 +429,56 @@ export default function Home() {
             <section className="panel table-panel mt-5"><SectionTitle eyebrow="Prioridade de análise" title="Campanhas em foco" detail="Compare eficiência, volume e status antes de mexer no orçamento" action={<button className="text-button" onClick={() => setActiveView("ads")}>Ver anúncios <ArrowUpRight size={14} /></button>} /><div className="table-scroll"><table><thead><tr><th>Campanha</th><th>Status</th><th>Amount spent</th><th>Impressions</th><th>Clicks (all)</th><th>CTR (all)</th><th>Resultados</th><th>Conversas iniciadas</th><th>Custo por Resultado</th><th>ROAS</th></tr></thead><tbody>{filteredCampaigns.map(item => <tr key={item.name}><td><div className="campaign-name"><span className="campaign-bullet" />{item.name}</div></td><td><span className="status-badge active"><span />Ativa</span></td><td className="strong-cell">{money.format(item.amountSpent)}</td><td>{integer.format(item.impressions)}</td><td>{integer.format(item.allClicks)}</td><td><span className={item.ctr >= 2 ? "good-number" : "muted-number"}>{percent.format(item.ctr)}%</span></td><td>{metricText(item.results, integer.format)}</td><td>{metricText(item.conversations, integer.format)}</td><td>{metricText(item.costPerResult, money.format)}</td><td>{metricText(item.roas, value => `${value.toFixed(2)}x`)}</td></tr>)}</tbody></table></div></section>
           </>}
 
-          {activeView === "ads" && <section><div className="page-heading"><div><p className="section-eyebrow">Criativos & eficiência</p><h2 className="page-title">Anúncios que merecem atenção</h2><p className="section-detail">Clique no título de qualquer coluna para ordenar. Nas colunas de anúncio, campanha, conjunto e status, o clique também abre um filtro.</p></div><div className="search-wrap"><Search size={15} /><input placeholder="Buscar anúncio, campanha ou conjunto..." value={search} onChange={event => setSearch(event.target.value)} /></div></div><div className="ad-summary-grid"><div className="mini-callout violet"><Sparkles size={17} /><div><p>Melhor sinal</p><strong>Caterpillar 416</strong><span>2,4% CTR (all) · 49.036 Impressions</span></div></div><div className="mini-callout amber"><AlertTriangle size={17} /><div><p>Atenção</p><strong>Base pequena</strong><span>CTR alto sem volume suficiente para escalar direto</span></div></div><div className="mini-callout cyan"><Zap size={17} /><div><p>Oportunidade</p><strong>Mix de formatos</strong><span>Testar imagem + vídeo no mesmo conjunto</span></div></div></div><div className="panel table-panel"><div className="ads-filter-hint">{adColumnFilter ? <>Filtro na coluna <strong>{adColumnFilter === "campaignName" ? "Campanha" : adColumnFilter === "name" ? "Anúncio" : adColumnFilter === "adset" ? "Conjunto" : "Status"}</strong></> : "Clique em um título para ordenar ou filtrar"}{adColumnFilter && <button className="text-button" onClick={() => { setAdColumnFilter(null); setAdFilterText(""); }}>Limpar filtro <X size={12} /></button>}</div><div className="table-scroll ads-table-scroll" onPointerDown={handleAdsPointerDown} onPointerMove={handleAdsPointerMove} onPointerUp={stopAdsPointerDrag} onPointerCancel={stopAdsPointerDrag}><table><thead><tr>{([ ["name", "Anúncio", true], ["campaignName", "Campanha", true], ["adset", "Conjunto", true], ["status", "Status", true], ["amountSpent", "Amount spent", false], ["impressions", "Impressions", false], ["allClicks", "Clicks (all)", false], ["ctr", "CTR (all)", false], ["results", "Resultados", false], ["conversations", "Conversas iniciadas", false], ["roas", "ROAS", false] ] as const).map(([key, label, filterable]) => <th key={key}><button className="table-header-button" onClick={() => toggleAdColumn(key as typeof adSort.key, filterable ? key as typeof adColumnFilter : undefined)}>{label}{adSortIcon(key as typeof adSort.key)}</button>{adColumnFilter === key && <input className="column-filter-input" autoFocus placeholder={`Filtrar ${label.toLowerCase()}...`} value={adFilterText} onChange={event => setAdFilterText(event.target.value)} onClick={event => event.stopPropagation()} />}</th>)}<th>Preview</th><th>Leitura</th></tr></thead><tbody>{displayedAds.map(item => <tr key={`${item.name}-${item.adset}`}><td><div className="campaign-name"><span className="ad-thumb"><Zap size={13} /></span>{item.name}</div></td><td className="muted-cell campaign-column">{item.campaignName ?? "Campanha não informada"}</td><td className="muted-cell">{item.adset}</td><td><span className="status-badge active"><span />{item.status === "active" ? "Ativa" : "Pausada"}</span></td><td className="strong-cell">{money.format(item.amountSpent)}</td><td>{integer.format(item.impressions)}</td><td>{integer.format(item.allClicks)}</td><td><span className={item.ctr >= 2 ? "good-number" : "muted-number"}>{percent.format(item.ctr)}%</span></td><td>{metricText(item.results, integer.format)}</td><td>{metricText(item.conversations, integer.format)}</td><td>{metricText(item.roas, value => `${value.toFixed(2)}x`)}</td><td>{item.id ? <button className="preview-link preview-button" onClick={() => openCreativePreview(item)}><Eye size={13} /> Visualizar</button> : <span className="muted-number" title="Disponível somente quando a Meta retornar o ID do anúncio">N/A</span>}</td><td><span className={`confidence ${item.confidence}`}>{item.confidence === "strong" ? "Sinal forte" : item.confidence === "medium" ? "Monitorar" : "Amostra pequena"}</span></td></tr>)}</tbody></table></div></div></section>}
+          {activeView === "ads" && <section>
+            <div className="page-heading">
+              <div>
+                <p className="section-eyebrow">Estrutura de entrega</p>
+                <h2 className="page-title">Campanhas em cascata</h2>
+                <p className="section-detail">Navegue como no Gerenciador de Anúncios: Campanha → Conjunto → Anúncio. Expanda apenas o nível que deseja investigar.</p>
+              </div>
+              <div className="search-wrap"><Search size={15} /><input placeholder="Buscar anúncio, campanha ou conjunto..." value={search} onChange={event => setSearch(event.target.value)} /></div>
+            </div>
+            <div className="hierarchy-toolbar">
+              <div className="hierarchy-path"><Layers3 size={15} /><span>Hierarquia de ativos</span><b>Campanha</b><ChevronDown size={12} /><b>Conjunto</b><ChevronDown size={12} /><b>Anúncio</b></div>
+              <div className="hierarchy-actions"><span>{adHierarchy.length} campanhas · {adHierarchy.reduce((sum, item) => sum + item.adsets.length, 0)} conjuntos · {displayedAds.length} anúncios</span><button className="text-button" onClick={expandAllHierarchy}>Expandir tudo</button><button className="text-button" onClick={collapseAllHierarchy}>Recolher tudo</button></div>
+            </div>
+            <div className="ad-summary-grid">
+              <div className="mini-callout violet"><Layers3 size={17} /><div><p>Nível 01 · Campanha</p><strong>{adHierarchy.length} campanhas</strong><span>Orçamento e entrega consolidados por campanha</span></div></div>
+              <div className="mini-callout amber"><CircleDot size={17} /><div><p>Nível 02 · Conjunto</p><strong>{adHierarchy.reduce((sum, item) => sum + item.adsets.length, 0)} conjuntos</strong><span>Público, posicionamento e segmentação</span></div></div>
+              <div className="mini-callout cyan"><Zap size={17} /><div><p>Nível 03 · Anúncio</p><strong>{displayedAds.length} anúncios</strong><span>Abra a prévia e compare o criativo</span></div></div>
+            </div>
+            <div className="panel table-panel">
+              <div className="ads-filter-hint"><span>{adColumnFilter ? <>Filtro na coluna <strong>{adColumnFilter === "campaignName" ? "Campanha" : adColumnFilter === "name" ? "Anúncio" : adColumnFilter === "adset" ? "Conjunto" : "Status"}</strong></> : "Clique em um título para ordenar ou filtrar. Use as setas para descer na estrutura."}</span>{adColumnFilter && <button className="text-button" onClick={() => { setAdColumnFilter(null); setAdFilterText(""); }}>Limpar filtro <X size={12} /></button>}</div>
+              <div className="table-scroll ads-table-scroll" onPointerDown={handleAdsPointerDown} onPointerMove={handleAdsPointerMove} onPointerUp={stopAdsPointerDrag} onPointerCancel={stopAdsPointerDrag}>
+                <table className="ads-hierarchy-table">
+                  <thead><tr>{([ ["name", "Estrutura", true], ["status", "Status", true], ["amountSpent", "Amount spent", false], ["impressions", "Impressions", false], ["allClicks", "Clicks (all)", false], ["ctr", "CTR (all)", false], ["results", "Resultados", false], ["conversations", "Conversas iniciadas", false], ["roas", "ROAS", false] ] as const).map(([key, label, filterable]) => <th key={key}><button className="table-header-button" onClick={() => toggleAdColumn(key as typeof adSort.key, filterable ? key as typeof adColumnFilter : undefined)}>{label}{adSortIcon(key as typeof adSort.key)}</button>{adColumnFilter === key && <input className="column-filter-input" autoFocus placeholder={`Filtrar ${label.toLowerCase()}...`} value={adFilterText} onChange={event => setAdFilterText(event.target.value)} onClick={event => event.stopPropagation()} />}</th>)}<th>Preview</th><th>Leitura</th></tr></thead>
+                  <tbody>
+                    {adHierarchy.length === 0 && <tr><td colSpan={12} className="hierarchy-empty">Nenhum anúncio corresponde aos filtros atuais.</td></tr>}
+                    {adHierarchy.map(({ campaignName, campaign, adsets }) => {
+                      const campaignOpen = expandedCampaigns.has(campaignName);
+                      return <Fragment key={campaignName}>
+                        <tr className="hierarchy-row hierarchy-campaign-row">
+                          <td><button className="hierarchy-toggle hierarchy-level-campaign" onClick={() => toggleCampaign(campaignName)} aria-expanded={campaignOpen}><ChevronDown size={15} className={campaignOpen ? "hierarchy-chevron open" : "hierarchy-chevron"} /><span className="hierarchy-node-icon campaign-node"><Layers3 size={14} /></span><span className="hierarchy-node-copy"><strong>{campaignName}</strong><small>Campanha · {adsets.length} {adsets.length === 1 ? "conjunto" : "conjuntos"}</small></span></button></td>
+                          <td><span className="status-badge active"><span />{campaign.status === "active" ? "Ativa" : "Pausada"}</span></td><td className="strong-cell">{money.format(campaign.amountSpent)}</td><td>{integer.format(campaign.impressions)}</td><td>{integer.format(campaign.allClicks)}</td><td><span className={campaign.ctr >= 2 ? "good-number" : "muted-number"}>{percent.format(campaign.ctr)}%</span></td><td>{metricText(campaign.results, integer.format)}</td><td>{metricText(campaign.conversations, integer.format)}</td><td>{metricText(campaign.roas, value => `${value.toFixed(2)}x`)}</td><td><span className="hierarchy-count">{adsets.reduce((sum, item) => sum + item.ads.length, 0)} ads</span></td><td><span className="hierarchy-level-label">Nível 01</span></td>
+                        </tr>
+                        {campaignOpen && adsets.map(({ adsetName, adset, ads }) => {
+                          const adsetKey = `${campaignName}::${adsetName}`;
+                          const adsetOpen = expandedAdsets.has(adsetKey);
+                          return <Fragment key={adsetKey}>
+                            <tr className="hierarchy-row hierarchy-adset-row">
+                              <td><button className="hierarchy-toggle hierarchy-level-adset" onClick={() => toggleAdset(adsetKey)} aria-expanded={adsetOpen}><ChevronDown size={14} className={adsetOpen ? "hierarchy-chevron open" : "hierarchy-chevron"} /><span className="hierarchy-node-icon adset-node"><CircleDot size={13} /></span><span className="hierarchy-node-copy"><strong>{adsetName}</strong><small>Conjunto · {ads.length} {ads.length === 1 ? "anúncio" : "anúncios"}</small></span></button></td>
+                              <td><span className="status-badge active"><span />{adset.status === "active" ? "Ativo" : "Pausado"}</span></td><td className="strong-cell">{money.format(adset.amountSpent)}</td><td>{integer.format(adset.impressions)}</td><td>{integer.format(adset.allClicks)}</td><td><span className={adset.ctr >= 2 ? "good-number" : "muted-number"}>{percent.format(adset.ctr)}%</span></td><td>{metricText(adset.results, integer.format)}</td><td>{metricText(adset.conversations, integer.format)}</td><td>{metricText(adset.roas, value => `${value.toFixed(2)}x`)}</td><td><span className="hierarchy-count">{ads.length} ads</span></td><td><span className="hierarchy-level-label">Nível 02</span></td>
+                            </tr>
+                            {adsetOpen && ads.map((item: AdMetric) => <tr className="hierarchy-row hierarchy-ad-row" key={`${item.id ?? item.name}-${item.adset}`}><td><div className="hierarchy-ad-name"><span className="hierarchy-indent" /><span className="ad-thumb"><Zap size={13} /></span><span className="hierarchy-node-copy"><strong>{item.name}</strong><small>Anúncio · {item.campaignName ?? "Campanha não informada"}</small></span></div></td><td><span className="status-badge active"><span />{item.status === "active" ? "Ativo" : "Pausado"}</span></td><td className="strong-cell">{money.format(item.amountSpent)}</td><td>{integer.format(item.impressions)}</td><td>{integer.format(item.allClicks)}</td><td><span className={item.ctr >= 2 ? "good-number" : "muted-number"}>{percent.format(item.ctr)}%</span></td><td>{metricText(item.results, integer.format)}</td><td>{metricText(item.conversations, integer.format)}</td><td>{metricText(item.roas, value => `${value.toFixed(2)}x`)}</td><td>{item.id ? <button className="preview-link preview-button" onClick={() => openCreativePreview(item)}><Eye size={13} /> Visualizar</button> : <span className="muted-number" title="Disponível somente quando a Meta retornar o ID do anúncio">N/A</span>}</td><td><span className={`confidence ${item.confidence}`}>{item.confidence === "strong" ? "Sinal forte" : item.confidence === "medium" ? "Monitorar" : "Amostra pequena"}</span></td></tr>)}
+                          </Fragment>;
+                        })}
+                      </Fragment>;
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>}
 
           {activeView === "recommendations" && <section><div className="page-heading"><div><p className="section-eyebrow">Decision support</p><h2 className="page-title">Recomendações acionáveis</h2><p className="section-detail">Cada sugestão combina o retorno oficial do Meta com uma hipótese de execução para o gestor.</p></div><div className="recommendation-score"><span>Score de oportunidade</span><strong>82</strong><small>/ 100</small></div></div><div className="ai-summary-panel"><div className="ai-summary-header"><div className="method-icon"><Sparkles size={18} /></div><div><p className="section-eyebrow">Resumo automático</p><h3>Leitura para o cliente</h3></div><span className="ai-badge">IA · gpt-5-mini</span></div><div className="ai-summary-text">{aiSummaryQuery.isLoading ? "Gerando uma leitura simples dos dados..." : (aiSummaryQuery.data?.text ?? "O resumo de IA ficará disponível após a primeira sincronização.")}</div><p className="ai-disclaimer">O resumo usa somente métricas retornadas pela API. Resultados, Custo por Resultado e ROAS aparecem como N/A quando não são enviados pelo Meta.</p></div><div className="recommendation-grid">{recommendations.map((item, index) => <article className={`recommendation-card ${item.tone}`} key={item.title}><div className="recommendation-top"><span className="recommendation-index">0{index + 1}</span><span className="recommendation-type">{item.type}</span><ExternalLink size={15} /></div><h3>{item.title}</h3><p>{item.text}</p><div className="evidence-box"><span>Base da recomendação</span><strong>{item.evidence}</strong></div><a href={item.href} target="_blank" rel="noreferrer">Abrir no Ads Manager <ArrowUpRight size={14} /></a></article>)}</div><div className="method-note"><div className="method-icon"><Sparkles size={18} /></div><div><p className="font-semibold text-white">Como usar esta área</p><p>Priorize uma hipótese por vez, compare o custo marginal do próximo resultado e valide o impacto antes de redistribuir verba. Evite pausar uma campanha somente por um Custo por Resultado médio mais alto.</p></div></div></section>}
         </>}
