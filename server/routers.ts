@@ -54,6 +54,13 @@ export const appRouter = router({
       const allSnapshot = aggregateSnapshots(snapshots, effectivePeriod, effectiveRange);
       return { link: { ...link, accountIds: scopedAccountIds, period: effectivePeriod, customSince: effectiveRange?.since ?? null, customUntil: effectiveRange?.until ?? null }, snapshots, allSnapshot };
     }),
+    publicCreativePreview: publicProcedure.input(z.object({ token: z.string().min(20), accountId: z.string().min(1), adId: z.string().min(1), adFormat: z.string().default("MOBILE_FEED_STANDARD") })).query(async ({ input }) => {
+      const link = await resolveShareLink(input.token);
+      if (!link || !link.settings.showAds || !link.accountIds.includes(input.accountId)) throw new TRPCError({ code: "NOT_FOUND", message: "Este anúncio não está autorizado neste link." });
+      const available = new Set((await listAccounts()).map(account => account.id));
+      if (!available.has(input.accountId)) throw new TRPCError({ code: "NOT_FOUND", message: "A conta deste anúncio não está disponível no momento." });
+      return getCreativePreview(input.accountId, input.adId, input.adFormat);
+    }),
   }),
 });
 
