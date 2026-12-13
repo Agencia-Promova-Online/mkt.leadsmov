@@ -259,7 +259,7 @@
   .shared-account span { color: #72839c; text-transform: uppercase; letter-spacing: .1em; font-size: 9px; }
   .shared-account strong { color: #f5f7fc; font: 17px "Space Grotesk"; }
   .shared-account small { color: #72839c; margin-left: auto; font-size: 10px; }
-  .shared-metrics { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 12px; margin: 14px 0; }
+  .shared-metrics { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 12px; margin: 14px 0; }
   .shared-metric { display: grid; gap: 7px; padding: 17px; border: 1px solid #243550; border-radius: 11px; background: #0d1728; }
   .shared-metric svg { color: #9e91f3; }
   .shared-metric small { color: #7889a3; font-size: 9px; text-transform: uppercase; letter-spacing: .1em; }
