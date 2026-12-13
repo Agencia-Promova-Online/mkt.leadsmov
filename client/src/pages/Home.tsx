@@ -221,7 +221,7 @@ export default function Home() {
   const [expandedCampaigns, setExpandedCampaigns] = useState<Set<string>>(new Set());
   const [expandedAdsets, setExpandedAdsets] = useState<Set<string>>(new Set());
   const adsScrollDrag = useRef<{ active: boolean; startX: number; scrollLeft: number }>({ active: false, startX: 0, scrollLeft: 0 });
-  const [previewAd, setPreviewAd] = useState<{ id: string; name: string } | null>(null);
+  const [previewAd, setPreviewAd] = useState<{ id: string; name: string; previewUrl?: string } | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [clientLogo, setClientLogo] = useState<string | null>(null);
   const [costMetricMode, setCostMetricMode] = useState<"results" | "conversations">("results");
@@ -287,7 +287,19 @@ export default function Home() {
       toast.info("Selecione uma conta específica para abrir a prévia do criativo.");
       return;
     }
-    setPreviewAd({ id: item.id, name: item.name });
+    setPreviewAd({ id: item.id, name: item.name, previewUrl: item.previewUrl });
+  };
+  const openCreativePreviewInNewTab = () => {
+    const iframeHtml = creativePreviewQuery.data?.iframeHtml;
+    if (!iframeHtml) return;
+    const previewWindow = window.open("", "_blank");
+    if (!previewWindow) {
+      toast.warning("O navegador bloqueou a nova guia. Permita pop-ups para abrir o preview.");
+      return;
+    }
+    previewWindow.opener = null;
+    previewWindow.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Preview · ${previewAd?.name ?? "Criativo"}</title><style>html,body{margin:0;min-height:100%;background:#070e1a;color:#e8eef8;font-family:Arial,sans-serif}body{display:grid;place-items:center;padding:28px;box-sizing:border-box}.preview{width:min(420px,100%);min-height:420px;overflow:hidden;border-radius:14px;background:#fff;box-shadow:0 24px 70px rgba(0,0,0,.45)}</style></head><body><main class="preview">${iframeHtml}</main></body></html>`);
+    previewWindow.document.close();
   };
   const displayedAds = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -484,7 +496,7 @@ export default function Home() {
 
           {activeView === "recommendations" && <section><div className="page-heading"><div><p className="section-eyebrow">Decision support</p><h2 className="page-title">Recomendações acionáveis</h2><p className="section-detail">Cada sugestão combina o retorno oficial do Meta com uma hipótese de execução para o gestor.</p></div><div className="recommendation-score"><span>Score de oportunidade</span><strong>82</strong><small>/ 100</small></div></div><div className="ai-summary-panel"><div className="ai-summary-header"><div className="method-icon"><Sparkles size={18} /></div><div><p className="section-eyebrow">Resumo automático</p><h3>Leitura para o cliente</h3></div><span className="ai-badge">IA · gpt-5-mini</span></div><div className="ai-summary-text">{aiSummaryQuery.isLoading ? "Gerando uma leitura simples dos dados..." : (aiSummaryQuery.data?.text ?? "O resumo de IA ficará disponível após a primeira sincronização.")}</div><p className="ai-disclaimer">O resumo usa somente métricas retornadas pela API. Resultados, Custo por Resultado e ROAS aparecem como N/A quando não são enviados pelo Meta.</p></div><div className="recommendation-grid">{recommendations.map((item, index) => <article className={`recommendation-card ${item.tone}`} key={item.title}><div className="recommendation-top"><span className="recommendation-index">0{index + 1}</span><span className="recommendation-type">{item.type}</span><ExternalLink size={15} /></div><h3>{item.title}</h3><p>{item.text}</p><div className="evidence-box"><span>Base da recomendação</span><strong>{item.evidence}</strong></div><a href={item.href} target="_blank" rel="noreferrer">Abrir no Ads Manager <ArrowUpRight size={14} /></a></article>)}</div><div className="method-note"><div className="method-icon"><Sparkles size={18} /></div><div><p className="font-semibold text-white">Como usar esta área</p><p>Priorize uma hipótese por vez, compare o custo marginal do próximo resultado e valide o impacto antes de redistribuir verba. Evite pausar uma campanha somente por um Custo por Resultado médio mais alto.</p></div></div></section>}
         </>}
-        {previewAd && <div className="preview-modal-backdrop" role="presentation" onClick={() => setPreviewAd(null)}><section className="preview-modal" role="dialog" aria-modal="true" aria-labelledby="creative-preview-title" onClick={event => event.stopPropagation()}><div className="preview-modal-header"><div><p className="section-eyebrow">Preview via Meta Graph API</p><h2 id="creative-preview-title">{previewAd.name}</h2><p>Player gerado pelo endpoint /previews do criativo.</p></div><button className="icon-button" aria-label="Fechar preview" onClick={() => setPreviewAd(null)}><X size={18} /></button></div><div className="preview-modal-body">{creativePreviewQuery.isLoading && <div className="preview-loading"><Loader2 size={22} className="animate-spin" /> Gerando player do criativo…</div>}{creativePreviewQuery.isError && <div className="preview-error"><AlertTriangle size={20} /><strong>Não foi possível carregar esta prévia</strong><span>{creativePreviewQuery.error.message}</span><button className="button-secondary" onClick={() => creativePreviewQuery.refetch()}>Tentar novamente</button></div>}{creativePreviewQuery.data?.iframeHtml && <div className="meta-iframe-shell" dangerouslySetInnerHTML={{ __html: creativePreviewQuery.data.iframeHtml }} />}</div></section></div>}
+        {previewAd && <div className="preview-modal-backdrop" role="presentation" onClick={() => setPreviewAd(null)}><section className="preview-modal" role="dialog" aria-modal="true" aria-labelledby="creative-preview-title" onClick={event => event.stopPropagation()}><div className="preview-modal-header"><div><p className="section-eyebrow">Preview via Meta Graph API</p><h2 id="creative-preview-title">{previewAd.name}</h2><p>Player gerado pelo endpoint /previews do criativo.</p></div><div className="preview-modal-header-actions">{creativePreviewQuery.data?.iframeHtml && <button className="preview-new-tab" onClick={openCreativePreviewInNewTab}><ExternalLink size={14} /> Abrir player em outra aba</button>}{previewAd.previewUrl && <a className="preview-new-tab" href={previewAd.previewUrl} target="_blank" rel="noreferrer"><ArrowUpRight size={14} /> Abrir no Gerenciador</a>}<button className="icon-button" aria-label="Fechar preview" onClick={() => setPreviewAd(null)}><X size={18} /></button></div></div><div className="preview-modal-body">{creativePreviewQuery.isLoading && <div className="preview-loading"><Loader2 size={22} className="animate-spin" /> Gerando player do criativo…</div>}{creativePreviewQuery.isError && <div className="preview-error"><AlertTriangle size={20} /><strong>Não foi possível carregar esta prévia</strong><span>{creativePreviewQuery.error.message}</span><button className="button-secondary" onClick={() => creativePreviewQuery.refetch()}>Tentar novamente</button></div>}{creativePreviewQuery.data?.iframeHtml && <div className="meta-iframe-shell" dangerouslySetInnerHTML={{ __html: creativePreviewQuery.data.iframeHtml }} />}</div></section></div>}
         <footer className="app-footer"><span>Meta Ads Command Center</span><span>Snapshot de performance · BRL · America/Sao_Paulo</span></footer>
       </div>
     </main>
