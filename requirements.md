@@ -29,5 +29,6 @@
 ## Segurança e acesso
 
 - Tokens de acesso Meta devem permanecer criptografados no banco; segredos de aplicação e chaves devem ser lidos da configuração segura do servidor e nunca expostos em respostas da aplicação.
+- Permitir atualizar App ID e App Secret pela área protegida de Configurações mediante senha administrativa; mostrar App ID ativo, manter App Secret sempre mascarado, cifrá-lo no banco e nunca retorná-lo ao navegador.
 - Usar `state` OAuth de uso único e validar a assinatura dos Webhooks antes de processar notificações.
 - Links compartilhados devem limitar contas autorizadas e expor somente a visualização configurada.

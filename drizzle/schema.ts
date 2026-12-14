@@ -15,6 +15,8 @@ export const users = mysqlTable("users", {
 export const metaApiSettings = mysqlTable("meta_api_settings", {
   id: int("id").primaryKey(),
   encryptedAccessToken: text("encryptedAccessToken"),
+  appId: varchar("appId", { length: 64 }),
+  encryptedAppSecret: text("encryptedAppSecret"),
   tokenLast4: varchar("tokenLast4", { length: 8 }),
   updatedByOpenId: varchar("updatedByOpenId", { length: 64 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),

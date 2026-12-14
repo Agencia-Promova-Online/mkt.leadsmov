@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, count, desc, eq } from "drizzle-orm";
 import type { Express, Request, Response } from "express";
-import { metaLeadAccounts, metaLeadEvents, metaLeadFieldMappings, metaLeadForms, metaLeadPages, metaLeadSettings, metaLeadStates, metaLeads, metaLeadCustomFields } from "../drizzle/schema";
+import { metaApiSettings, metaLeadAccounts, metaLeadEvents, metaLeadFieldMappings, metaLeadForms, metaLeadPages, metaLeadSettings, metaLeadStates, metaLeads, metaLeadCustomFields } from "../drizzle/schema";
 import { getDb } from "./db";
 import { ENV } from "./_core/env";
 
@@ -34,17 +34,39 @@ function decrypt(value: string) {
   return Buffer.concat([decipher.update(Buffer.from(bodyText, "base64url")), decipher.final()]).toString("utf8");
 }
 
-function getAppCredentials() {
-  const appId = process.env.META_APP_ID?.trim();
-  const appSecret = process.env.META_APP_SECRET?.trim();
-  if (!appId || !appSecret) throw new Error("Configure META_APP_ID e META_APP_SECRET na área de segredos do projeto antes de conectar a Meta.");
+async function getAppCredentials() {
+  const db = await getDb();
+  const [stored] = db ? await db.select({ appId: metaApiSettings.appId, encryptedAppSecret: metaApiSettings.encryptedAppSecret }).from(metaApiSettings).where(eq(metaApiSettings.id, 1)).limit(1) : [];
+  const appId = stored?.appId?.trim() || process.env.META_APP_ID?.trim() || "";
+  const appSecret = stored?.encryptedAppSecret ? decrypt(stored.encryptedAppSecret) : process.env.META_APP_SECRET?.trim() || "";
+  if (!appId || !appSecret) throw new Error("Configure META_APP_ID e META_APP_SECRET nas configurações protegidas antes de conectar a Meta.");
   return { appId, appSecret };
 }
 
-export function getMetaAppCredentialStatus() {
-  const appId = process.env.META_APP_ID?.trim() ?? "";
-  const appSecret = process.env.META_APP_SECRET?.trim() ?? "";
-  return { appId, appIdConfigured: Boolean(appId), appSecretConfigured: Boolean(appSecret) };
+export async function getMetaAppCredentialStatus() {
+  const db = await getDb();
+  const [stored] = db ? await db.select({ appId: metaApiSettings.appId, encryptedAppSecret: metaApiSettings.encryptedAppSecret }).from(metaApiSettings).where(eq(metaApiSettings.id, 1)).limit(1) : [];
+  const appId = stored?.appId?.trim() || process.env.META_APP_ID?.trim() || "";
+  const appSecret = stored?.encryptedAppSecret || process.env.META_APP_SECRET?.trim() || "";
+  return { appId, appIdConfigured: Boolean(appId), appSecretConfigured: Boolean(appSecret), source: stored?.appId ? "database" as const : "environment" as const };
+}
+
+export async function saveMetaAppCredentials(ownerOpenId: string, input: { appId: string; appSecret: string; editPassword: string }) {
+  const expected = process.env.META_CREDENTIALS_EDIT_PASSWORD?.trim();
+  const supplied = input.editPassword.trim();
+  if (!expected) throw new Error("A senha de autorização ainda não foi configurada no servidor.");
+  const expectedBytes = Buffer.from(expected);
+  const suppliedBytes = Buffer.from(supplied);
+  if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) throw new Error("Senha de autorização incorreta.");
+  const appId = input.appId.trim();
+  const appSecret = input.appSecret.trim();
+  if (!/^\d{5,64}$/.test(appId)) throw new Error("Informe um App ID Meta válido.");
+  if (appSecret.length < 20 || appSecret.length > 4096) throw new Error("O App Secret informado parece inválido.");
+  const db = await getDb();
+  if (!db) throw new Error("Banco de dados indisponível para salvar as credenciais.");
+  const encryptedAppSecret = encrypt(appSecret);
+  await db.insert(metaApiSettings).values({ id: 1, appId, encryptedAppSecret, updatedByOpenId: ownerOpenId }).onDuplicateKeyUpdate({ set: { appId, encryptedAppSecret, updatedByOpenId: ownerOpenId, updatedAt: new Date() } });
+  return getMetaAppCredentialStatus();
 }
 
 export function buildMetaLeadOAuthUrl(appId: string, redirectUri: string, state: string) {
@@ -142,7 +164,7 @@ function callbackUrl(req: Request) {
 }
 
 export async function createLeadOAuthUrl(ownerOpenId: string, req: Request) {
-  const { appId } = getAppCredentials();
+  const { appId } = await getAppCredentials();
   const db = await getDb();
   if (!db) throw new Error("Banco de dados indisponível.");
   const state = randomBytes(32).toString("base64url");
@@ -153,7 +175,7 @@ export async function createLeadOAuthUrl(ownerOpenId: string, req: Request) {
 }
 
 async function exchangeCode(code: string, redirectUri: string) {
-  const { appId, appSecret } = getAppCredentials();
+  const { appId, appSecret } = await getAppCredentials();
   const url = graphUrl("oauth/access_token");
   url.searchParams.set("client_id", appId);
   url.searchParams.set("client_secret", appSecret);
@@ -176,7 +198,7 @@ async function exchangeCode(code: string, redirectUri: string) {
 async function persistConnections(ownerOpenId: string, userToken: string) {
   const db = await getDb();
   if (!db) throw new Error("Banco de dados indisponível.");
-  const { appSecret } = getAppCredentials();
+  const { appSecret } = await getAppCredentials();
   const proof = appSecretProof(userToken, appSecret);
   const [accounts, pages] = await Promise.all([
     listGraphPages<MetaAdAccount>("me/adaccounts", { fields: "id,name,account_status,currency", limit: "100" }, userToken),
@@ -253,7 +275,7 @@ async function fetchAndStoreWebhookLead(pageId: string, leadId: string, details:
   if (!db) throw new Error("Banco de dados indisponível.");
   const pages = await db.select().from(metaLeadPages).where(eq(metaLeadPages.pageId, pageId));
   if (!pages.length) return;
-  const { appSecret } = getAppCredentials();
+  const { appSecret } = await getAppCredentials();
   for (const page of pages) {
     const token = decrypt(page.encryptedAccessToken);
     const proof = appSecretProof(token, appSecret);
@@ -467,7 +489,7 @@ export function registerMetaLeadsRoutes(app: Express) {
 
   app.post("/api/webhooks/meta-leads", async (req: Request, res: Response) => {
     let secret: string;
-    try { secret = getAppCredentials().appSecret; } catch { res.sendStatus(503); return; }
+    try { secret = (await getAppCredentials()).appSecret; } catch { res.sendStatus(503); return; }
     const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
     const signature = req.header("x-hub-signature-256");
     if (!verifyMetaWebhookSignature(rawBody, signature, secret)) { res.sendStatus(401); return; }

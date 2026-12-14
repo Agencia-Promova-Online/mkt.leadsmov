@@ -36,6 +36,13 @@
       "when": 1797222500000,
       "tag": "0004_leads_ads_integration",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1797223300000,
+      "tag": "0005_meta_app_credentials",
+      "breakpoints": true
     }
   ]
 }

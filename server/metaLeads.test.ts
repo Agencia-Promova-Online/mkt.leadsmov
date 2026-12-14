@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildMetaLeadOAuthUrl, getLeadContact, verifyMetaWebhookSignature } from "./metaLeads";
+import { buildMetaLeadOAuthUrl, getLeadContact, saveMetaAppCredentials, verifyMetaWebhookSignature } from "./metaLeads";
 
 describe("Meta Leads Ads integration", () => {
   it("builds the server-side OAuth URL with least required lead scopes and CSRF state", () => {
@@ -33,5 +33,16 @@ describe("Meta Leads Ads integration", () => {
     expect(verifyMetaWebhookSignature(Buffer.from("{}"), signature, secret)).toBe(false);
     expect(verifyMetaWebhookSignature(rawBody, undefined, secret)).toBe(false);
     expect(verifyMetaWebhookSignature(rawBody, "sha256=invalid", secret)).toBe(false);
+  });
+
+  it("rejects an incorrect credential-edit password before database persistence", async () => {
+    const previous = process.env.META_CREDENTIALS_EDIT_PASSWORD;
+    process.env.META_CREDENTIALS_EDIT_PASSWORD = "test-only-admin-password-123";
+    try {
+      await expect(saveMetaAppCredentials("test-owner", { appId: "123456789", appSecret: "test-only-app-secret-value-123456", editPassword: "wrong-password-value" })).rejects.toThrow("Senha de autorização incorreta.");
+    } finally {
+      if (previous === undefined) delete process.env.META_CREDENTIALS_EDIT_PASSWORD;
+      else process.env.META_CREDENTIALS_EDIT_PASSWORD = previous;
+    }
   });
 });

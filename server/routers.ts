@@ -7,7 +7,7 @@ import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { aggregateSnapshots, generateAiSummary, getAllDashboards, getConnectionStatus, getDashboard, getCreativePreview, listAccounts, syncAccount } from "./metaAds";
 import { createShareLink, listShareLinks, resolveShareLink, revokeShareLink } from "./shareLinksDb";
 import { getMetaSettingsSummary, saveMetaAccessToken } from "./metaSettings";
-import { createLeadCustomField, createLeadOAuthUrl, deleteLeadCustomField, disconnectLeadPage, getLeadIntegrationSummary, getMetaAppCredentialStatus, getWebhookEndpointInfo, listLeadCustomFields, listLeadFieldMappings, listLeadRecords, openLeadRecord, refreshLeadConnections, saveLeadFieldMapping, syncLeadForm, updateLeadStatus } from "./metaLeads";
+import { createLeadCustomField, createLeadOAuthUrl, deleteLeadCustomField, disconnectLeadPage, getLeadIntegrationSummary, getMetaAppCredentialStatus, getWebhookEndpointInfo, listLeadCustomFields, listLeadFieldMappings, listLeadRecords, openLeadRecord, refreshLeadConnections, saveMetaAppCredentials, saveLeadFieldMapping, syncLeadForm, updateLeadStatus } from "./metaLeads";
 
 const periodSchema = z.enum(["last_7d", "last_30d", "last_90d", "this_month", "custom"]);
 const dateRangeSchema = z.object({ since: z.string().date(), until: z.string().date() });
@@ -41,6 +41,7 @@ export const appRouter = router({
   }),
   metaLeads: router({
     credentialsStatus: protectedProcedure.query(() => getMetaAppCredentialStatus()),
+    saveCredentials: protectedProcedure.input(z.object({ appId: z.string().trim().min(5).max(64), appSecret: z.string().min(20).max(4096), editPassword: z.string().min(12).max(256) })).mutation(({ ctx, input }) => saveMetaAppCredentials(ctx.user.openId, input)),
     summary: protectedProcedure.query(({ ctx }) => getLeadIntegrationSummary(ctx.user.openId)),
     startOAuth: protectedProcedure.mutation(({ ctx }) => createLeadOAuthUrl(ctx.user.openId, ctx.req)),
     webhook: protectedProcedure.query(({ ctx }) => getWebhookEndpointInfo(ctx.req)),

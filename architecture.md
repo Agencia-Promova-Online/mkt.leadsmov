@@ -11,7 +11,8 @@ O projeto usa React 19, TypeScript, Vite, Tailwind 4, tRPC 11, Drizzle ORM e MyS
 - A migração `drizzle/0004_leads_ads_integration.sql` cria as tabelas de integração sem apagar dados anteriores. Não há expiração automática nem limite artificial de quantidade para leads persistidos. A consulta da interface aplica paginação `LIMIT/OFFSET` e informa o total.
 - `client/src/pages/MetaLeadsView.tsx` reúne Base de leads, Campos personalizados, Páginas conectadas e Mapeamento Meta → CRM. Abrir o nome de um lead registra a consulta e revela seus campos; o status pode ser atualizado para acompanhar atendimento e conversão.
 - A página de Páginas informa o redirect URI OAuth, callback de Webhook e token de verificação, mas o operador ainda precisa cadastrá-los e habilitar `Page / leadgen` no Meta Developers. A conexão real depende de autorização Facebook e das permissões/revisões configuradas na Meta.
-- Credenciais da aplicação são configuração de servidor. Tokens de usuário/página são cifrados antes da persistência e não devem ser enviados à interface.
+- App ID e App Secret podem ser substituídos em Configurações com senha administrativa armazenada como segredo de servidor. O App Secret é cifrado na tabela `meta_api_settings`, nunca retorna ao browser; as credenciais de banco têm prioridade sobre o fallback de ambiente.
+- Tokens de usuário/página são cifrados antes da persistência e não devem ser enviados à interface.
 
 ## Design
 
