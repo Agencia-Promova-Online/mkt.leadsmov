@@ -155,12 +155,21 @@ async function listGraphPages<T>(path: string, params: Record<string, string>, t
   return records;
 }
 
-function callbackUrl(req: Request) {
+export function callbackUrl(req: Request) {
+  const isLocalHost = (host: string) => /^(localhost|127(?:\.\d{1,3}){3}|\[?::1\]?)(:\d+)?$/i.test(host);
+  const browserUrl = req.get("origin") || req.get("referer");
+  if (browserUrl) {
+    try {
+      const origin = new URL(browserUrl);
+      if (origin.protocol === "https:" && !isLocalHost(origin.host)) return `${origin.origin}/api/meta-leads/oauth/callback`;
+    } catch { /* fall through to trusted reverse-proxy headers */ }
+  }
+  const forwardedHost = String(req.headers["x-forwarded-host"] ?? "").split(",")[0]?.trim();
+  const host = forwardedHost || req.get("host") || "";
   const forwardedProto = String(req.headers["x-forwarded-proto"] ?? "").split(",")[0]?.trim();
-  const protocol = forwardedProto === "https" || req.secure ? "https" : "http";
-  const host = req.get("host");
-  if (!host || /[\s/\\]/.test(host)) throw new Error("Não foi possível identificar o domínio de retorno OAuth.");
-  return `${protocol}://${host}/api/meta-leads/oauth/callback`;
+  const isHttps = forwardedProto === "https" || req.secure;
+  if (!host || /[\s/\\]/.test(host) || isLocalHost(host) || !isHttps) throw new Error("Não foi possível determinar uma origem HTTPS pública para o callback Meta. Acesse o dashboard pela URL pública e tente novamente.");
+  return `https://${host}/api/meta-leads/oauth/callback`;
 }
 
 export async function createLeadOAuthUrl(ownerOpenId: string, req: Request) {

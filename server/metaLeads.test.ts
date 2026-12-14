@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildMetaLeadOAuthUrl, getLeadContact, saveMetaAppCredentials, verifyMetaWebhookSignature } from "./metaLeads";
+import { buildMetaLeadOAuthUrl, callbackUrl, getLeadContact, saveMetaAppCredentials, verifyMetaWebhookSignature } from "./metaLeads";
 
 describe("Meta Leads Ads integration", () => {
   it("builds the server-side OAuth URL with least required lead scopes and CSRF state", () => {
@@ -44,5 +44,11 @@ describe("Meta Leads Ads integration", () => {
       if (previous === undefined) delete process.env.META_CREDENTIALS_EDIT_PASSWORD;
       else process.env.META_CREDENTIALS_EDIT_PASSWORD = previous;
     }
+  });
+
+  it("uses the public HTTPS browser origin for the Meta callback and rejects localhost", () => {
+    const makeRequest = (headers: Record<string, string>, host: string, secure = false) => ({ headers, secure, get: (name: string) => name.toLowerCase() === "host" ? host : headers[name.toLowerCase()] }) as never;
+    expect(callbackUrl(makeRequest({ origin: "https://commandcenter.example" }, "127.0.0.1:3000"))).toBe("https://commandcenter.example/api/meta-leads/oauth/callback");
+    expect(() => callbackUrl(makeRequest({ "x-forwarded-proto": "http" }, "127.0.0.1:3000"))).toThrow("origem HTTPS pública");
   });
 });
