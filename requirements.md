@@ -11,7 +11,23 @@
 - Permitir alternar o cálculo de Custo por Resultado entre Resultados e Conversas iniciadas.
 - Disponibilizar sincronização Meta Graph API, status/última sincronização, atualização automática, recomendações de IA e links compartilhados somente leitura com contas autorizadas.
 
+## Meta Leads Ads
+
+- Oferecer áreas distintas para Base de leads, Campos personalizados, Páginas conectadas e Mapeamento de campos Meta → CRM.
+- Conectar páginas pelo fluxo OAuth com ação “Conectar Página”, consultar formulários/campos e permitir sincronizar leads por formulário.
+- Receber novos leads por Webhook `Page / leadgen`, validar a assinatura HMAC `X-Hub-Signature-256` e deduplicar eventos/lead IDs.
+- Centralizar os leads recebidos no banco sem expiração ou limite artificial de quantidade; não aplicar política automática de retenção ou descarte. A lista deve ser paginada e oferecer total armazenado e busca.
+- Permitir acompanhar o histórico/detalhes do lead, registrar abertura e atualizar status de atendimento/conversão.
+- Permitir criar campos personalizados e mapear as perguntas dos formulários Meta para esses campos.
+- Exibir as URLs e o token de verificação necessários para cadastrar OAuth e Webhook no Meta Developers.
+
+## Dependências operacionais externas
+
+- Registrar a URI de retorno OAuth e o callback/token do Webhook nas configurações da aplicação Meta, habilitar `Page / leadgen` e obter permissões/revisões que a Meta exigir para as páginas em questão.
+- A conexão real e a confirmação de eventos dependem da autorização de uma conta Facebook com acesso às páginas e da configuração dessas opções no Meta Developers.
+
 ## Segurança e acesso
 
-- Tokens Meta devem permanecer criptografados no banco e configuráveis pela área de Configurações.
+- Tokens de acesso Meta devem permanecer criptografados no banco; segredos de aplicação e chaves devem ser lidos da configuração segura do servidor e nunca expostos em respostas da aplicação.
+- Usar `state` OAuth de uso único e validar a assinatura dos Webhooks antes de processar notificações.
 - Links compartilhados devem limitar contas autorizadas e expor somente a visualização configurada.

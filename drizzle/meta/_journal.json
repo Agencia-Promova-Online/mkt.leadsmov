@@ -29,6 +29,13 @@
       "when": 1790015174401,
       "tag": "0003_graceful_the_leader",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1797222500000,
+      "tag": "0004_leads_ads_integration",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,15 @@
 
 O projeto usa React 19, TypeScript, Vite, Tailwind 4, tRPC 11, Drizzle ORM e MySQL/TiDB. A integração Meta Graph API e a agregação de métricas ficam no servidor; a página principal consome um `DashboardSnapshot` e renderiza estados live ou snapshot. Alterações desta etapa são de apresentação e agregação local da árvore, sem mudar o contrato da API.
 
+## Integração Meta Leads Ads
+
+- `server/metaLeads.ts` centraliza OAuth, troca/criptografia de tokens, assinatura de páginas para `leadgen`, sincronização paginada da Graph API, processamento autenticado do Webhook, campos/mapeamentos e persistência de leads.
+- As rotas Express de OAuth e Webhook são registradas no servidor; o corpo bruto é preservado para validar `X-Hub-Signature-256`. O fluxo OAuth usa `state` descartável para impedir reutilização.
+- A migração `drizzle/0004_leads_ads_integration.sql` cria as tabelas de integração sem apagar dados anteriores. Não há expiração automática nem limite artificial de quantidade para leads persistidos. A consulta da interface aplica paginação `LIMIT/OFFSET` e informa o total.
+- `client/src/pages/MetaLeadsView.tsx` reúne Base de leads, Campos personalizados, Páginas conectadas e Mapeamento Meta → CRM. Abrir o nome de um lead registra a consulta e revela seus campos; o status pode ser atualizado para acompanhar atendimento e conversão.
+- A página de Páginas informa o redirect URI OAuth, callback de Webhook e token de verificação, mas o operador ainda precisa cadastrá-los e habilitar `Page / leadgen` no Meta Developers. A conexão real depende de autorização Facebook e das permissões/revisões configuradas na Meta.
+- Credenciais da aplicação são configuração de servidor. Tokens de usuário/página são cifrados antes da persistência e não devem ser enviados à interface.
+
 ## Design
 
 **Movimento:** dashboard de operações futurista, com linguagem de centro de comando e baixa luminosidade.

@@ -1,0 +1,37 @@
+import { createHmac } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { buildMetaLeadOAuthUrl, getLeadContact, verifyMetaWebhookSignature } from "./metaLeads";
+
+describe("Meta Leads Ads integration", () => {
+  it("builds the server-side OAuth URL with least required lead scopes and CSRF state", () => {
+    const result = new URL(buildMetaLeadOAuthUrl("app-123", "https://crm.example/api/meta-leads/oauth/callback", "random-state"));
+    expect(result.hostname).toBe("www.facebook.com");
+    expect(result.searchParams.get("client_id")).toBe("app-123");
+    expect(result.searchParams.get("redirect_uri")).toBe("https://crm.example/api/meta-leads/oauth/callback");
+    expect(result.searchParams.get("response_type")).toBe("code");
+    expect(result.searchParams.get("state")).toBe("random-state");
+    expect(result.searchParams.get("scope")?.split(",")).toContain("leads_retrieval");
+    expect(result.searchParams.get("scope")?.split(",")).toContain("pages_manage_metadata");
+  });
+
+  it("normalizes Meta field_data into contact details and retains custom answers", () => {
+    const contact = getLeadContact([
+      { name: "full_name", values: ["Natanael Alves"] },
+      { name: "email", values: ["natanael@example.com"] },
+      { name: "phone_number", values: ["+55 11 99999-0000"] },
+      { name: "interesse", values: ["Imóvel rural"] },
+    ]);
+    expect(contact).toMatchObject({ name: "Natanael Alves", email: "natanael@example.com", phone: "+55 11 99999-0000" });
+    expect(contact.fields.interesse).toBe("Imóvel rural");
+  });
+
+  it("accepts a genuine Meta HMAC signature and rejects absent, malformed or altered bodies", () => {
+    const secret = "only-a-test-secret";
+    const rawBody = Buffer.from('{"object":"page","entry":[]}');
+    const signature = `sha256=${createHmac("sha256", secret).update(rawBody).digest("hex")}`;
+    expect(verifyMetaWebhookSignature(rawBody, signature, secret)).toBe(true);
+    expect(verifyMetaWebhookSignature(Buffer.from("{}"), signature, secret)).toBe(false);
+    expect(verifyMetaWebhookSignature(rawBody, undefined, secret)).toBe(false);
+    expect(verifyMetaWebhookSignature(rawBody, "sha256=invalid", secret)).toBe(false);
+  });
+});
