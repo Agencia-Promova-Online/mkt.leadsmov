@@ -13,8 +13,9 @@
 
 ## Meta Leads Ads
 
-- Oferecer áreas distintas para Base de leads, Campos personalizados, Páginas conectadas e Mapeamento de campos Meta → CRM.
-- Conectar páginas pelo fluxo OAuth com ação “Conectar Página”, consultar formulários/campos e permitir sincronizar leads por formulário.
+- Oferecer áreas para Base de leads, Campos personalizados e Páginas conectadas; o mapeamento Meta → CRM deve ficar junto à lista de Páginas, aberto em painel lateral ao selecionar uma Página.
+- Em cada Página conectada, listar seus formulários com estado “Configurado” ou “Não configurado” e ação “Combinar campos” para mapear perguntas aos campos personalizados; permitir sincronizar leads por formulário.
+- Conectar páginas pelo fluxo OAuth com ação “Conectar Página”. A descoberta deve percorrer todas as páginas da resposta Graph API; a atualização de formulários das conexões já armazenadas não equivale à descoberta de novas Páginas. Exibir a quantidade retornada pela Meta após OAuth para diagnóstico, sem inferir que a autorização garante que todos os ativos estejam disponíveis à API.
 - Receber novos leads por Webhook `Page / leadgen`, validar a assinatura HMAC `X-Hub-Signature-256` e deduplicar eventos/lead IDs.
 - Centralizar os leads recebidos no banco sem expiração ou limite artificial de quantidade; não aplicar política automática de retenção ou descarte. A lista deve ser paginada e oferecer total armazenado e busca.
 - Permitir acompanhar o histórico/detalhes do lead, registrar abertura e atualizar status de atendimento/conversão.
