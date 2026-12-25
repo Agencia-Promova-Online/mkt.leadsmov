@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { trpc } from "@/lib/trpc";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { metaApi, type DashboardInput } from "@/lib/metaApi";
 import ShareLinksView from "./ShareLinksView";
 import MetaSettingsView from "./MetaSettingsView";
 import MetaLeadsView from "./MetaLeadsView";
@@ -227,17 +228,17 @@ export default function Home() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [clientLogo, setClientLogo] = useState<string | null>(null);
   const [costMetricMode, setCostMetricMode] = useState<"results" | "conversations">("results");
-  const accountQuery = trpc.meta.accounts.useQuery(undefined, { refetchInterval: 300000 });
-  const statusQuery = trpc.meta.status.useQuery(undefined, { refetchInterval: 30000 });
+  const accountQuery = useQuery({ queryKey: ["meta", "accounts"], queryFn: metaApi.accounts, refetchInterval: 300000 });
+  const statusQuery = useQuery({ queryKey: ["meta", "status"], queryFn: metaApi.status, refetchInterval: 30000 });
   const availableAccounts = accountQuery.data?.length ? accountQuery.data : accounts;
   const accountOptions = useMemo(() => [{ id: ALL_ACCOUNTS_ID, name: "Todas as contas", business: "Agregado da operação", status: "active" as const, hasData: true }, ...availableAccounts], [availableAccounts]);
   const selectedAccount = accountOptions.find(account => account.id === selectedAccountId) ?? accountOptions[0];
   const dateRangeInput = useMemo(() => period === "custom" && appliedCustomRange ? appliedCustomRange : null, [period, appliedCustomRange]);
   const customPending = period === "custom" && !appliedCustomRange;
-  const dashboardInput = useMemo(() => ({ accountId: selectedAccount.id, period, dateRange: dateRangeInput }), [selectedAccount.id, period, dateRangeInput]);
-  const dashboardQuery = trpc.meta.dashboard.useQuery(dashboardInput, { enabled: !customPending, refetchInterval: 300000, refetchOnWindowFocus: true });
-  const aiSummaryQuery = trpc.meta.aiSummary.useQuery(dashboardInput, { enabled: activeView === "recommendations" && !customPending && Boolean(dashboardQuery.data?.hasData) });
-  const syncMutation = trpc.meta.sync.useMutation({ onSuccess: () => { dashboardQuery.refetch(); accountQuery.refetch(); statusQuery.refetch(); aiSummaryQuery.refetch(); toast.success("Sincronização concluída", { description: `${selectedAccount.name} · ${periodLabel}` }); }, onError: () => toast.error("Não foi possível sincronizar esta conta agora.") });
+  const dashboardInput = useMemo<DashboardInput>(() => ({ accountId: selectedAccount.id, period, dateRange: dateRangeInput }), [selectedAccount.id, period, dateRangeInput]);
+  const dashboardQuery = useQuery({ queryKey: ["meta", "dashboard", dashboardInput], queryFn: () => metaApi.dashboard(dashboardInput), enabled: !customPending, refetchInterval: 300000, refetchOnWindowFocus: true });
+  const aiSummaryQuery = useQuery({ queryKey: ["meta", "aiSummary", dashboardInput], queryFn: () => metaApi.aiSummary(dashboardInput), enabled: activeView === "recommendations" && !customPending && Boolean(dashboardQuery.data?.hasData) });
+  const syncMutation = useMutation({ mutationFn: (input: DashboardInput) => metaApi.sync(input), onSuccess: () => { dashboardQuery.refetch(); accountQuery.refetch(); statusQuery.refetch(); aiSummaryQuery.refetch(); toast.success("Sincronização concluída", { description: `${selectedAccount.name} · ${periodLabel}` }); }, onError: () => toast.error("Não foi possível sincronizar esta conta agora.") });
   useEffect(() => { if (statusQuery.data?.lastWebhookAt) { dashboardQuery.refetch(); } }, [statusQuery.data?.lastWebhookAt]);
   // Retorno do OAuth de Leads Ads: abre a aba de Leads para o MetaLeadsView
   // concluir a sincronização, exibir o resultado e limpar a query string.
@@ -286,10 +287,12 @@ export default function Home() {
     adsScrollDrag.current.active = false;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  const creativePreviewQuery = trpc.meta.creativePreview.useQuery(
-    { accountId: selectedAccountId, adId: previewAd?.id ?? "", adFormat: "MOBILE_FEED_STANDARD" },
-    { enabled: Boolean(previewAd?.id) && selectedAccountId !== ALL_ACCOUNTS_ID, retry: false },
-  );
+  const creativePreviewQuery = useQuery({
+    queryKey: ["meta", "preview", selectedAccountId, previewAd?.id],
+    queryFn: () => metaApi.creativePreview({ accountId: selectedAccountId, adId: previewAd?.id ?? "", adFormat: "MOBILE_FEED_STANDARD" }),
+    enabled: Boolean(previewAd?.id) && selectedAccountId !== ALL_ACCOUNTS_ID,
+    retry: false,
+  });
   const openCreativePreview = (item: AdMetric) => {
     if (!item.id || selectedAccountId === ALL_ACCOUNTS_ID) {
       toast.info("Selecione uma conta específica para abrir a prévia do criativo.");

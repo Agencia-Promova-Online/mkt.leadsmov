@@ -1,8 +1,103 @@
 import { startLogin } from "@/const";
-import { trpc } from "@/lib/trpc";
 import { supabase } from "@/lib/supabase";
-import { TRPCClientError } from "@trpc/client";
-import { useCallback, useEffect, useMemo } from "react";
+import type { Session } from "@supabase/supabase-js";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+
+/**
+ * Autenticação baseada na sessão do Supabase Auth (client-side).
+ *
+ * Antes, o estado de login vinha de `trpc.auth.me`, que exige o backend em
+ * `/api/trpc`. Em hospedagem estática esse backend não existe, então o app
+ * nunca "enxergava" a sessão e o usuário ficava em loop na tela de login.
+ * Agora a fonte de verdade é a própria sessão do Supabase, compartilhada entre
+ * todos os componentes por um store em nível de módulo.
+ */
+
+export type AuthUser = {
+  id: string;
+  openId: string;
+  email: string | null;
+  name: string | null;
+  avatarUrl: string | null;
+};
+
+type AuthSnapshot = {
+  session: Session | null;
+  user: AuthUser | null;
+  loading: boolean;
+};
+
+function mapUser(session: Session | null): AuthUser | null {
+  const authUser = session?.user;
+  if (!authUser) return null;
+  const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+  const name =
+    (meta.full_name as string | undefined) ??
+    (meta.name as string | undefined) ??
+    authUser.email ??
+    null;
+  return {
+    id: authUser.id,
+    openId: authUser.id,
+    email: authUser.email ?? null,
+    name,
+    avatarUrl:
+      (meta.avatar_url as string | undefined) ??
+      (meta.picture as string | undefined) ??
+      null,
+  };
+}
+
+let snapshot: AuthSnapshot = { session: null, user: null, loading: true };
+const listeners = new Set<() => void>();
+let initialized = false;
+
+function emit() {
+  listeners.forEach(listener => listener());
+}
+
+function setSnapshot(next: Partial<AuthSnapshot>) {
+  snapshot = { ...snapshot, ...next };
+  emit();
+}
+
+function init() {
+  if (initialized) return;
+  initialized = true;
+
+  // Sessão persistida (localStorage) — resolve o estado inicial.
+  void supabase.auth
+    .getSession()
+    .then(({ data }) => {
+      setSnapshot({
+        session: data.session ?? null,
+        user: mapUser(data.session ?? null),
+        loading: false,
+      });
+    })
+    .catch(() => setSnapshot({ loading: false }));
+
+  // Mantém o estado sincronizado com login/logout/refresh em qualquer aba.
+  supabase.auth.onAuthStateChange((_event, session) => {
+    setSnapshot({
+      session: session ?? null,
+      user: mapUser(session ?? null),
+      loading: false,
+    });
+  });
+}
+
+function subscribe(listener: () => void) {
+  init();
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getSnapshot() {
+  return snapshot;
+}
 
 type UseAuthOptions = {
   redirectOnUnauthenticated?: boolean;
@@ -11,77 +106,32 @@ type UseAuthOptions = {
 
 export function useAuth(options?: UseAuthOptions) {
   const { redirectOnUnauthenticated = false, redirectPath } = options ?? {};
-  const utils = trpc.useUtils();
-
-  const meQuery = trpc.auth.me.useQuery(undefined, {
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
-
-  const logoutMutation = trpc.auth.logout.useMutation({
-    onSuccess: () => {
-      utils.auth.me.setData(undefined, null);
-    },
-  });
-
-  // Mantém `auth.me` em sincronia com as mudanças de sessão do Supabase
-  // (login em outra aba, refresh de token ou logout).
-  useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange(event => {
-      if (
-        event === "SIGNED_IN" ||
-        event === "SIGNED_OUT" ||
-        event === "TOKEN_REFRESHED"
-      ) {
-        void utils.auth.me.invalidate();
-      }
-    });
-    return () => data.subscription.unsubscribe();
-  }, [utils]);
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   const logout = useCallback(async () => {
     try {
-      await logoutMutation.mutateAsync();
-    } catch (error: unknown) {
-      if (
-        error instanceof TRPCClientError &&
-        error.data?.code === "UNAUTHORIZED"
-      ) {
-        // Sessão já expirada: ainda assim limpamos o estado local.
-      } else {
-        throw error;
-      }
-    } finally {
       await supabase.auth.signOut();
-      utils.auth.me.setData(undefined, null);
-      await utils.auth.me.invalidate();
+    } finally {
+      setSnapshot({ session: null, user: null, loading: false });
     }
-  }, [logoutMutation, utils]);
+  }, []);
 
-  const state = useMemo(
-    () => ({
-      user: meQuery.data ?? null,
-      loading: meQuery.isLoading || logoutMutation.isPending,
-      error: meQuery.error ?? logoutMutation.error ?? null,
-      isAuthenticated: Boolean(meQuery.data),
-    }),
-    [
-      meQuery.data,
-      meQuery.error,
-      meQuery.isLoading,
-      logoutMutation.error,
-      logoutMutation.isPending,
-    ]
-  );
+  const refresh = useCallback(async () => {
+    const { data } = await supabase.auth.getSession();
+    setSnapshot({
+      session: data.session ?? null,
+      user: mapUser(data.session ?? null),
+      loading: false,
+    });
+  }, []);
 
   useEffect(() => {
     if (!redirectOnUnauthenticated) return;
-    if (meQuery.isLoading || logoutMutation.isPending) return;
+    if (state.loading) return;
     if (state.user) return;
     if (typeof window === "undefined") return;
     if (redirectPath && window.location.pathname === redirectPath) return;
 
-    // Navega apenas neste momento para a página de login.
     if (redirectPath) {
       window.location.href = redirectPath;
     } else {
@@ -90,14 +140,20 @@ export function useAuth(options?: UseAuthOptions) {
   }, [
     redirectOnUnauthenticated,
     redirectPath,
-    logoutMutation.isPending,
-    meQuery.isLoading,
+    state.loading,
     state.user,
   ]);
 
-  return {
-    ...state,
-    refresh: () => meQuery.refetch(),
-    logout,
-  };
+  return useMemo(
+    () => ({
+      session: state.session,
+      user: state.user,
+      loading: state.loading,
+      error: null,
+      isAuthenticated: Boolean(state.user),
+      refresh,
+      logout,
+    }),
+    [state.session, state.user, state.loading, refresh, logout]
+  );
 }

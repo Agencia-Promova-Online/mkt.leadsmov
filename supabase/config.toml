@@ -49,3 +49,16 @@ verify_jwt = false
 
 [functions.check-tokens]
 verify_jwt = false
+
+# Dashboard (Home) e Configurações: consumidos pelo painel autenticado.
+[functions.meta-api]
+verify_jwt = true
+
+# Links de visualização: list/create/revoke exigem JWT; publicView e
+# publicCreativePreview são chamadas da rota pública /share/:token (anon).
+[functions.share-links]
+verify_jwt = true
+
+# Token Meta Graph global (área de gestor).
+[functions.meta-settings]
+verify_jwt = true
