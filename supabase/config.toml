@@ -50,6 +50,14 @@ verify_jwt = false
 [functions.check-tokens]
 verify_jwt = false
 
+# Worker de entrega dos webhooks de saída, chamado pelo pg_cron.
+[functions.dispatch-webhooks]
+verify_jwt = false
+
+# Reenvio/teste manual de um lead pelo painel autenticado.
+[functions.webhook-test]
+verify_jwt = true
+
 # Dashboard (Home) e Configurações: consumidos pelo painel autenticado.
 [functions.meta-api]
 verify_jwt = true
