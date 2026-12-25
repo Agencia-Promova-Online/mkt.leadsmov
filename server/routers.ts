@@ -1,13 +1,10 @@
-import { COOKIE_NAME } from "@shared/const";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { aggregateSnapshots, generateAiSummary, getAllDashboards, getConnectionStatus, getDashboard, getCreativePreview, listAccounts, syncAccount } from "./metaAds";
 import { createShareLink, listShareLinks, resolveShareLink, revokeShareLink } from "./shareLinksDb";
 import { getMetaSettingsSummary, saveMetaAccessToken } from "./metaSettings";
-import { createLeadCustomField, createLeadOAuthUrl, deleteLeadCustomField, disconnectLeadPage, getLeadIntegrationSummary, getMetaAppCredentialStatus, getWebhookEndpointInfo, listLeadCustomFields, listLeadFieldMappings, listLeadRecords, openLeadRecord, refreshLeadConnections, saveMetaAppCredentials, saveLeadFieldMapping, syncLeadForm, updateLeadStatus } from "./metaLeads";
 
 const periodSchema = z.enum(["last_7d", "last_30d", "last_90d", "this_month", "custom"]);
 const dateRangeSchema = z.object({ since: z.string().date(), until: z.string().date() });
@@ -18,9 +15,9 @@ export const appRouter = router({
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
-    logout: publicProcedure.mutation(({ ctx }) => {
-      const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
+    // A sessão é gerenciada pelo Supabase Auth no cliente (signOut). O servidor
+    // apenas confirma o encerramento para manter o contrato do procedimento.
+    logout: publicProcedure.mutation(() => {
       return { success: true } as const;
     }),
   }),
@@ -38,26 +35,6 @@ export const appRouter = router({
       get: protectedProcedure.query(() => getMetaSettingsSummary()),
       saveToken: protectedProcedure.input(z.object({ token: z.string().min(20).max(4096) })).mutation(({ ctx, input }) => saveMetaAccessToken(input.token, ctx.user.openId)),
     }),
-  }),
-  metaLeads: router({
-    credentialsStatus: protectedProcedure.query(() => getMetaAppCredentialStatus()),
-    saveCredentials: protectedProcedure.input(z.object({ appId: z.string().trim().min(5).max(64), appSecret: z.string().min(20).max(4096), editPassword: z.string().min(12).max(256) })).mutation(({ ctx, input }) => saveMetaAppCredentials(ctx.user.openId, input)),
-    summary: protectedProcedure.query(({ ctx }) => getLeadIntegrationSummary(ctx.user.openId)),
-    startOAuth: protectedProcedure.mutation(({ ctx }) => createLeadOAuthUrl(ctx.user.openId, ctx.req)),
-    webhook: protectedProcedure.query(({ ctx }) => getWebhookEndpointInfo(ctx.req)),
-    refresh: protectedProcedure.mutation(({ ctx }) => refreshLeadConnections(ctx.user.openId)),
-    disconnectPage: protectedProcedure.input(z.object({ pageId: z.string().min(1).max(64) })).mutation(({ ctx, input }) => disconnectLeadPage(ctx.user.openId, input.pageId)),
-    syncForm: protectedProcedure.input(z.object({ formId: z.string().min(1).max(64) })).mutation(({ ctx, input }) => syncLeadForm(ctx.user.openId, input.formId)),
-    list: protectedProcedure.input(z.object({ pageId: z.string().max(64).optional(), formId: z.string().max(64).optional(), status: z.enum(["new", "contacted", "qualified", "converted", "lost"]).optional(), page: z.number().int().positive().optional(), pageSize: z.number().int().min(1).max(100).optional() }).optional()).query(({ ctx, input }) => listLeadRecords(ctx.user.openId, input ?? {})),
-    open: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(({ ctx, input }) => openLeadRecord(ctx.user.openId, input.id)),
-    status: protectedProcedure.input(z.object({ id: z.number().int().positive(), status: z.enum(["new", "contacted", "qualified", "converted", "lost"]) })).mutation(({ ctx, input }) => updateLeadStatus(ctx.user.openId, input.id, input.status)),
-    customFields: router({
-      list: protectedProcedure.query(({ ctx }) => listLeadCustomFields(ctx.user.openId)),
-      create: protectedProcedure.input(z.object({ label: z.string().trim().min(1).max(120), key: z.string().trim().min(1).max(120), type: z.enum(["text", "email", "phone", "date", "number"]) })).mutation(({ ctx, input }) => createLeadCustomField(ctx.user.openId, input)),
-      delete: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(({ ctx, input }) => deleteLeadCustomField(ctx.user.openId, input.id)),
-    }),
-    mapField: protectedProcedure.input(z.object({ formId: z.string().min(1).max(64), metaFieldKey: z.string().min(1).max(120), customFieldId: z.number().int().positive().nullable() })).mutation(({ ctx, input }) => saveLeadFieldMapping(ctx.user.openId, input)),
-    mappings: protectedProcedure.query(({ ctx }) => listLeadFieldMappings(ctx.user.openId)),
   }),
   shareLinks: router({
     list: protectedProcedure.query(({ ctx }) => listShareLinks(ctx.user.openId)),

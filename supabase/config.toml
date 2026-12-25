@@ -1,0 +1,51 @@
+# Configuração do projeto Supabase (leadsmov-marketing).
+# Gere os arquivos localmente com `supabase functions deploy <nome>` quando quiser publicar.
+project_id = "shadobwgwflrhxvyialx"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+
+# As Edge Functions do pipeline de Leads Ads rodam em Deno.
+[edge_runtime]
+enabled = true
+policy = "per_worker"
+
+# -----------------------------------------------------------------------------
+# verify_jwt
+#   - true  : exige um JWT válido do Supabase (chamadas do usuário autenticado).
+#   - false : a função valida a origem por conta própria (Meta, cron, redirect).
+# -----------------------------------------------------------------------------
+
+[functions.meta-oauth-start]
+verify_jwt = true
+
+# Chamada pelo redirect do Facebook (GET no navegador, sem JWT).
+[functions.meta-oauth-callback]
+verify_jwt = false
+
+[functions.meta-sync]
+verify_jwt = true
+
+[functions.meta-page-configure]
+verify_jwt = true
+
+# Webhook do app Meta: assinatura validada por HMAC, não por JWT.
+[functions.meta-webhook]
+verify_jwt = false
+
+# Invocadas pelo pg_cron com o cabeçalho x-cron-secret.
+[functions.process-queue]
+verify_jwt = false
+
+[functions.reconcile-leads]
+verify_jwt = false
+
+[functions.check-tokens]
+verify_jwt = false

@@ -1,47 +1,19 @@
 {
   "version": "7",
-  "dialect": "mysql",
+  "dialect": "postgresql",
   "entries": [
     {
       "idx": 0,
-      "version": "5",
-      "when": 1790008788765,
-      "tag": "0000_brief_raider",
+      "version": "7",
+      "when": 1797277919482,
+      "tag": "0000_init_postgres",
       "breakpoints": true
     },
     {
       "idx": 1,
-      "version": "5",
-      "when": 1790013684046,
-      "tag": "0001_smiling_scorpion",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "5",
-      "when": 1790014541743,
-      "tag": "0002_handy_iron_monger",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "5",
-      "when": 1790015174401,
-      "tag": "0003_graceful_the_leader",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "5",
-      "when": 1797222500000,
-      "tag": "0004_leads_ads_integration",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "5",
-      "when": 1797223300000,
-      "tag": "0005_meta_app_credentials",
+      "version": "7",
+      "when": 1797277935690,
+      "tag": "0001_supabase_auth_trigger",
       "breakpoints": true
     }
   ]

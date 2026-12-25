@@ -239,6 +239,12 @@ export default function Home() {
   const aiSummaryQuery = trpc.meta.aiSummary.useQuery(dashboardInput, { enabled: activeView === "recommendations" && !customPending && Boolean(dashboardQuery.data?.hasData) });
   const syncMutation = trpc.meta.sync.useMutation({ onSuccess: () => { dashboardQuery.refetch(); accountQuery.refetch(); statusQuery.refetch(); aiSummaryQuery.refetch(); toast.success("Sincronização concluída", { description: `${selectedAccount.name} · ${periodLabel}` }); }, onError: () => toast.error("Não foi possível sincronizar esta conta agora.") });
   useEffect(() => { if (statusQuery.data?.lastWebhookAt) { dashboardQuery.refetch(); } }, [statusQuery.data?.lastWebhookAt]);
+  // Retorno do OAuth de Leads Ads: abre a aba de Leads para o MetaLeadsView
+  // concluir a sincronização, exibir o resultado e limpar a query string.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("meta_oauth")) setActiveView("leads");
+  }, []);
   useEffect(() => { if (accountQuery.data?.length && selectedAccountId !== ALL_ACCOUNTS_ID && !accountQuery.data.some(account => account.id === selectedAccountId)) setSelectedAccountId(accountQuery.data[0].id); }, [accountQuery.data, selectedAccountId]);
   const snapshot = dashboardQuery.data;
   const activeCampaigns = snapshot?.campaigns?.length ? snapshot.campaigns : campaignMetrics;

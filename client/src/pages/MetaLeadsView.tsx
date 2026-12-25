@@ -1,73 +1,456 @@
-import { useMemo, useState } from "react";
-import { CheckCircle2, Facebook, Plus, RefreshCw, Search, Settings2, Users } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CheckCircle2, Facebook, Loader2, RefreshCw, Search, Settings2, Users } from "lucide-react";
 import { toast } from "sonner";
-import { trpc } from "@/lib/trpc";
+import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { startLogin } from "@/const";
 
-type LeadsTab = "base" | "fields" | "pages" | "mapping";
+type LeadsTab = "base" | "pages";
+
+type PageRow = {
+  id: string;
+  page_id: string;
+  name: string | null;
+  token_status: string;
+  subscribed: boolean;
+  active: boolean;
+  last_error: string | null;
+  discovery_status: string;
+  updated_at: string;
+};
+
+type FormQuestion = { key?: string | null; label?: string | null; type?: string | null };
+
+type FormRow = {
+  id: string;
+  page_id: string;
+  form_id: string;
+  name: string | null;
+  status: string | null;
+  questions: FormQuestion[];
+  last_synced_at: string | null;
+};
+
+type LeadRow = {
+  id: string;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  conversions_count: number;
+  created_at: string;
+};
+
+type ConversionRow = {
+  id: string;
+  lead_id: string | null;
+  form_id: string | null;
+  page_id: string | null;
+  ad_name: string | null;
+  campaign_name: string | null;
+  source: string;
+  created_at: string;
+};
+
+type MappingRow = { form_id: string; meta_field_key: string; target_field: string };
+
+const PAGE_SIZE = 25;
+const TARGET_SUGGESTIONS = ["name", "email", "phone", "city", "company", "message"];
+
 const tabs: Array<{ id: LeadsTab; label: string }> = [
   { id: "base", label: "Base de leads" },
-  { id: "fields", label: "Campos personalizados" },
   { id: "pages", label: "Páginas conectadas" },
 ];
 
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const webhookEndpoint = supabaseUrl ? `${supabaseUrl.replace(/\/$/, "")}/functions/v1/meta-webhook` : "—";
+
+/** Chama uma Edge Function e devolve a mensagem de erro do corpo, quando houver. */
+async function invokeFunction<T>(name: string, body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(name, { body });
+  if (error) {
+    let detail = error.message;
+    const context = (error as { context?: Response }).context;
+    if (context && typeof context.json === "function") {
+      const payload = (await context.json().catch(() => null)) as { error?: string } | null;
+      if (payload?.error) detail = String(payload.error);
+    }
+    throw new Error(detail);
+  }
+  return data as T;
+}
+
+function questionKey(question: FormQuestion): string {
+  return question.key ?? question.label ?? "unknown";
+}
+
 export default function MetaLeadsView() {
+  const { isAuthenticated, loading: authLoading } = useAuth();
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [tab, setTab] = useState<LeadsTab>("base");
   const [search, setSearch] = useState("");
   const [pageIndex, setPageIndex] = useState(1);
-  const [selectedLead, setSelectedLead] = useState<number | null>(null);
+  const [expandedLeadId, setExpandedLeadId] = useState<string | null>(null);
+  const [leads, setLeads] = useState<LeadRow[]>([]);
+  const [leadTotal, setLeadTotal] = useState(0);
+  const [conversions, setConversions] = useState<ConversionRow[]>([]);
+  const [leadsLoading, setLeadsLoading] = useState(false);
+  const [pages, setPages] = useState<PageRow[]>([]);
+  const [forms, setForms] = useState<FormRow[]>([]);
+  const [mappings, setMappings] = useState<MappingRow[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [selectedFormId, setSelectedFormId] = useState<string | null>(null);
-  const [label, setLabel] = useState("");
-  const [fieldKey, setFieldKey] = useState("");
-  const [fieldType, setFieldType] = useState<"text" | "email" | "phone" | "date" | "number">("text");
-  const summary = trpc.metaLeads.summary.useQuery(undefined, { retry: false });
-  const webhook = trpc.metaLeads.webhook.useQuery(undefined, { retry: false });
-  const leads = trpc.metaLeads.list.useQuery({ page: pageIndex, pageSize: 25 }, { retry: false });
-  const customFields = trpc.metaLeads.customFields.list.useQuery(undefined, { retry: false });
-  const mappings = trpc.metaLeads.mappings.useQuery(undefined, { retry: false });
-  const utils = trpc.useUtils();
-  const refresh = trpc.metaLeads.refresh.useMutation({ onSuccess: async result => { await utils.metaLeads.summary.invalidate(); toast.success("Páginas e formulários atualizados", { description: `${result.pages} páginas · ${result.forms} formulários` }); }, onError: error => toast.error("Falha ao atualizar", { description: error.message }) });
-  const oauth = trpc.metaLeads.startOAuth.useMutation({ onSuccess: data => { window.location.assign(data.url); }, onError: error => toast.error("Não foi possível iniciar a conexão", { description: error.message }) });
-  const syncForm = trpc.metaLeads.syncForm.useMutation({ onSuccess: async result => { await utils.metaLeads.list.invalidate(); toast.success(`${result.inserted} novos leads sincronizados`, { description: `${result.fetched} leads recebidos` }); }, onError: error => toast.error("Falha na sincronização", { description: error.message }) });
-  const openLead = trpc.metaLeads.open.useMutation({ onSuccess: () => utils.metaLeads.list.invalidate() });
-  const setStatus = trpc.metaLeads.status.useMutation({ onSuccess: () => { utils.metaLeads.list.invalidate(); toast.success("Status do lead atualizado"); }, onError: error => toast.error("Não foi possível atualizar", { description: error.message }) });
-  const createField = trpc.metaLeads.customFields.create.useMutation({ onSuccess: async () => { setLabel(""); setFieldKey(""); await utils.metaLeads.customFields.list.invalidate(); toast.success("Campo personalizado criado"); }, onError: error => toast.error("Não foi possível criar o campo", { description: error.message }) });
-  const deleteField = trpc.metaLeads.customFields.delete.useMutation({ onSuccess: () => utils.metaLeads.customFields.list.invalidate(), onError: error => toast.error("Não foi possível excluir", { description: error.message }) });
-  const mapField = trpc.metaLeads.mapField.useMutation({ onSuccess: () => toast.success("Mapeamento salvo"), onError: error => toast.error("Não foi possível salvar o mapeamento", { description: error.message }) });
-  const disconnect = trpc.metaLeads.disconnectPage.useMutation({ onSuccess: async () => { await utils.metaLeads.summary.invalidate(); await utils.metaLeads.list.invalidate(); toast.success("Página desconectada"); }, onError: error => toast.error("Não foi possível desconectar", { description: error.message }) });
-  const filteredLeads = useMemo(() => (leads.data?.items ?? []).filter(lead => `${lead.name} ${lead.email} ${lead.phone} ${lead.formName} ${lead.pageName}`.toLocaleLowerCase("pt-BR").includes(search.toLocaleLowerCase("pt-BR"))), [leads.data, search]);
-  const forms = summary.data?.forms ?? [];
-  const fields = customFields.data ?? [];
-  const pages = summary.data?.pages ?? [];
-  const oauthReturn = new URLSearchParams(window.location.search);
-  const returnedPageCount = oauthReturn.get("meta_leads") === "connected" ? oauthReturn.get("pages") : null;
+
+  const loadLeads = useCallback(async (ws: string, page: number) => {
+    setLeadsLoading(true);
+    const from = (page - 1) * PAGE_SIZE;
+    const to = from + PAGE_SIZE - 1;
+    const { data, error, count } = await supabase
+      .from("leads")
+      .select("id,name,email,phone,conversions_count,created_at", { count: "exact" })
+      .eq("workspace_id", ws)
+      .order("created_at", { ascending: false })
+      .range(from, to);
+    if (error) {
+      toast.error("Falha ao carregar leads", { description: error.message });
+      setLeadsLoading(false);
+      return;
+    }
+    const rows = (data ?? []) as LeadRow[];
+    setLeads(rows);
+    setLeadTotal(count ?? 0);
+    const ids = rows.map(row => row.id);
+    if (ids.length) {
+      const { data: convData } = await supabase
+        .from("conversions")
+        .select("id,lead_id,form_id,page_id,ad_name,campaign_name,source,created_at")
+        .in("lead_id", ids)
+        .order("created_at", { ascending: false });
+      setConversions((convData ?? []) as ConversionRow[]);
+    } else {
+      setConversions([]);
+    }
+    setLeadsLoading(false);
+  }, []);
+
+  const loadStructure = useCallback(async (ws: string) => {
+    const [pageResult, formResult, mappingResult] = await Promise.all([
+      supabase
+        .from("pages")
+        .select("id,page_id,name,token_status,subscribed,active,last_error,discovery_status,updated_at")
+        .eq("workspace_id", ws)
+        .order("name", { ascending: true }),
+      supabase
+        .from("forms")
+        .select("id,page_id,form_id,name,status,questions,last_synced_at")
+        .eq("workspace_id", ws),
+      supabase.from("field_mappings").select("form_id,meta_field_key,target_field").eq("workspace_id", ws),
+    ]);
+    if (pageResult.error) toast.error("Falha ao carregar páginas", { description: pageResult.error.message });
+    setPages((pageResult.data ?? []) as PageRow[]);
+    setForms((formResult.data ?? []) as FormRow[]);
+    setMappings((mappingResult.data ?? []) as MappingRow[]);
+  }, []);
+
+  // Garante um workspace para o usuário autenticado (as Edge Functions exigem vínculo).
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await supabase.rpc("ensure_workspace");
+      if (cancelled) return;
+      if (error) {
+        toast.error("Não foi possível preparar o workspace", { description: error.message });
+        return;
+      }
+      setWorkspaceId(data as string);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    void loadStructure(workspaceId);
+  }, [workspaceId, loadStructure]);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    void loadLeads(workspaceId, pageIndex);
+  }, [workspaceId, pageIndex, loadLeads]);
+
+  const connectPage = useCallback(async () => {
+    if (!workspaceId) return;
+    setBusy("oauth");
+    try {
+      const result = await invokeFunction<{ url?: string }>("meta-oauth-start", { workspace_id: workspaceId });
+      if (!result.url) throw new Error("URL de autorização não retornada.");
+      window.location.assign(result.url);
+    } catch (error) {
+      toast.error("Não foi possível iniciar a conexão", { description: error instanceof Error ? error.message : String(error) });
+      setBusy(null);
+    }
+  }, [workspaceId]);
+
+  const runSync = useCallback(async () => {
+    if (!workspaceId) return;
+    setBusy("sync");
+    try {
+      const result = await invokeFunction<{ counts?: Record<string, number>; warnings?: string[] }>("meta-sync", { workspace_id: workspaceId });
+      const counts = result.counts ?? {};
+      toast.success("Descoberta concluída", {
+        description: `${counts.pages_found ?? 0} páginas · ${counts.forms_synced ?? 0} formulários · ${counts.pages_without_token ?? 0} sem token`,
+      });
+      await loadStructure(workspaceId);
+    } catch (error) {
+      toast.error("Falha ao sincronizar", { description: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setBusy(null);
+    }
+  }, [workspaceId, loadStructure]);
+
+  // Retorno do OAuth (redirect do meta-oauth-callback).
+  const [oauthHandled, setOauthHandled] = useState(false);
+  useEffect(() => {
+    if (!workspaceId || oauthHandled) return;
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get("meta_oauth");
+    if (!status) return;
+    setOauthHandled(true);
+    window.history.replaceState({}, "", window.location.pathname);
+    if (status === "success") {
+      void runSync();
+    } else if (status === "error") {
+      toast.error("Falha na conexão com a Meta", { description: params.get("reason") ?? undefined });
+    }
+  }, [workspaceId, oauthHandled, runSync]);
+
+  const configurePage = useCallback(
+    async (page: PageRow, active: boolean) => {
+      if (!workspaceId) return;
+      setBusy(`page:${page.id}`);
+      try {
+        await invokeFunction("meta-page-configure", { workspace_id: workspaceId, page_id: page.page_id, active });
+        toast.success(active ? "Captura ativada" : "Captura desativada", { description: page.name ?? page.page_id });
+        await loadStructure(workspaceId);
+      } catch (error) {
+        toast.error("Não foi possível alterar a captura", { description: error instanceof Error ? error.message : String(error) });
+      } finally {
+        setBusy(null);
+      }
+    },
+    [workspaceId, loadStructure]
+  );
+
+  const saveMapping = useCallback(
+    async (formId: string, metaFieldKey: string, targetField: string) => {
+      if (!workspaceId) return;
+      const value = targetField.trim();
+      if (!value) {
+        const { error } = await supabase.from("field_mappings").delete().eq("workspace_id", workspaceId).eq("form_id", formId).eq("meta_field_key", metaFieldKey);
+        if (error) {
+          toast.error("Não foi possível remover o mapeamento", { description: error.message });
+          return;
+        }
+        setMappings(prev => prev.filter(mapping => !(mapping.form_id === formId && mapping.meta_field_key === metaFieldKey)));
+        return;
+      }
+      const { error } = await supabase
+        .from("field_mappings")
+        .upsert({ workspace_id: workspaceId, form_id: formId, meta_field_key: metaFieldKey, target_field: value }, { onConflict: "workspace_id,form_id,meta_field_key" });
+      if (error) {
+        toast.error("Não foi possível salvar o mapeamento", { description: error.message });
+        return;
+      }
+      setMappings(prev => [
+        ...prev.filter(mapping => !(mapping.form_id === formId && mapping.meta_field_key === metaFieldKey)),
+        { form_id: formId, meta_field_key: metaFieldKey, target_field: value },
+      ]);
+      toast.success("Mapeamento salvo");
+    },
+    [workspaceId]
+  );
+
+  const conversionsByLead = useMemo(() => {
+    const map = new Map<string, ConversionRow[]>();
+    for (const conversion of conversions) {
+      if (!conversion.lead_id) continue;
+      const list = map.get(conversion.lead_id) ?? [];
+      list.push(conversion);
+      map.set(conversion.lead_id, list);
+    }
+    return map;
+  }, [conversions]);
+
+  const filteredLeads = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase("pt-BR");
+    if (!query) return leads;
+    return leads.filter(lead => `${lead.name ?? ""} ${lead.email ?? ""} ${lead.phone ?? ""}`.toLocaleLowerCase("pt-BR").includes(query));
+  }, [leads, search]);
+
+  const totalPages = Math.max(1, Math.ceil(leadTotal / PAGE_SIZE));
+  const selectedPage = pages.find(page => page.id === selectedPageId) ?? null;
+  const pageForms = selectedPage ? forms.filter(form => form.page_id === selectedPage.page_id) : [];
+
+  if (authLoading) {
+    return <section className="settings-page"><div className="settings-loading"><RefreshCw className="animate-spin" size={18} /> Validando acesso...</div></section>;
+  }
+  if (!isAuthenticated) {
+    return <section className="settings-page"><div className="settings-login"><Users size={30} /><h2>Central de leads protegida</h2><p>Entre para conectar Páginas, sincronizar formulários e acompanhar os leads recebidos.</p><button className="button-primary" onClick={() => startLogin()}>Entrar para continuar</button></div></section>;
+  }
 
   return <section className="settings-page" id="meta-leads">
-    <div className="page-heading"><div><p className="section-eyebrow">Meta Leads Ads</p><h2 className="page-title">Central de leads</h2><p className="section-detail">Organize contatos, páginas, campos e formulários em um único lugar.</p></div><button className="button-primary" onClick={() => oauth.mutate()} disabled={oauth.isPending}><Facebook size={15} /> {oauth.isPending ? "Conectando..." : "Conectar Página"}</button></div>
-    <div className="share-tabs" role="tablist" aria-label="Seções de leads">{tabs.map(item => <button key={item.id} role="tab" aria-selected={tab === item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>{item.label}</button>)}</div>
-    {tab === "base" && <div className="panel settings-card"><div className="share-list-header"><Users size={18} /><div><h3>Base de leads</h3><p>{leads.data?.total ?? 0} leads no total · página de 25 registros.</p></div><button className="button-secondary small" onClick={() => leads.refetch()}><RefreshCw size={14} /> Atualizar</button></div><label className="share-label"><span>Buscar lead</span><div className="search-wrap"><Search size={15} /><input className="share-input" value={search} onChange={event => { setSearch(event.target.value); setPageIndex(1); }} placeholder="Nome, e-mail, telefone, página ou formulário" /></div></label>{leads.isLoading ? <p className="share-empty">Carregando base de leads…</p> : filteredLeads.length ? <><div className="shared-table-wrap"><table><thead><tr><th>Lead</th><th>Página / formulário</th><th>Recebido</th><th>Status</th><th>Ações</th></tr></thead><tbody>{filteredLeads.map(lead => <tr key={lead.id}><td><button className="lead-name" onClick={() => { setSelectedLead(lead.id); openLead.mutate({ id: lead.id }); }}><strong>{lead.name}</strong><small>{lead.email || lead.phone || "Sem contato"}</small></button>{selectedLead === lead.id && <div className="lead-details">{Object.entries(lead.fields).map(([key, value]) => <p key={key}><b>{key}:</b> {value}</p>)}<h4>Histórico do lead</h4>{openLead.isPending && openLead.variables?.id === lead.id ? <p>Carregando histórico…</p> : openLead.data?.id === lead.id && openLead.data.events.length ? <ol>{openLead.data.events.map(event => <li key={event.id}><b>{event.type === "received" ? "Recebido" : event.type === "opened" ? "Aberto" : event.type === "conversion" ? "Conversão" : "Status atualizado"}</b> — {event.details} · {new Date(event.createdAt).toLocaleString("pt-BR")}</li>)}</ol> : <p>Nenhum evento registrado.</p>}</div>}</td><td>{lead.pageName}<small>{lead.formName}</small></td><td>{new Date(lead.createdAt).toLocaleString("pt-BR")}</td><td><select value={lead.status} onChange={event => setStatus.mutate({ id: lead.id, status: event.target.value as "new" | "contacted" | "qualified" | "converted" | "lost" })}><option value="new">Novo</option><option value="contacted">Contatado</option><option value="qualified">Qualificado</option><option value="converted">Convertido</option><option value="lost">Perdido</option></select></td><td>{lead.status !== "converted" && <button className="button-secondary small" onClick={() => setStatus.mutate({ id: lead.id, status: "converted" })}><CheckCircle2 size={14} /> Converter</button>}</td></tr>)}</tbody></table></div><div className="leads-pagination"><span>Página {leads.data?.page ?? pageIndex} de {Math.max(1, leads.data?.totalPages ?? 1)} · {leads.data?.total ?? 0} leads</span><div><button className="button-secondary small" disabled={pageIndex <= 1} onClick={() => setPageIndex(value => Math.max(1, value - 1))}>Anterior</button><button className="button-secondary small" disabled={pageIndex >= (leads.data?.totalPages ?? 1)} onClick={() => setPageIndex(value => value + 1)}>Próxima</button></div></div></> : <div className="share-empty"><Users size={25} /><p>{pages.length ? "Nenhum lead encontrado. Sincronize um formulário ou aguarde novos envios." : "Conecte uma Página para começar a receber leads."}</p></div>}</div>}
-    {tab === "fields" && <div className="panel settings-card"><div className="share-list-header"><Settings2 size={18} /><div><h3>Campos personalizados</h3><p>Defina a estrutura adicional que será usada nos mapeamentos dos formulários.</p></div></div><div className="share-form-row"><label className="share-label">Nome do campo<input className="share-input" value={label} onChange={event => { setLabel(event.target.value); if (!fieldKey) setFieldKey(event.target.value.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")); }} placeholder="Ex.: Interesse principal" /></label><label className="share-label">Chave<input className="share-input" value={fieldKey} onChange={event => setFieldKey(event.target.value)} placeholder="interesse_principal" /></label><label className="share-label">Tipo<select className="share-input" value={fieldType} onChange={event => setFieldType(event.target.value as typeof fieldType)}><option value="text">Texto</option><option value="email">E-mail</option><option value="phone">Telefone</option><option value="date">Data</option><option value="number">Número</option></select></label><button className="button-primary" disabled={!label.trim() || !fieldKey.trim() || createField.isPending} onClick={() => createField.mutate({ label, key: fieldKey, type: fieldType })}><Plus size={15} /> Criar campo</button></div><div className="custom-field-list">{fields.length ? fields.map(field => <div className="account-option" key={field.id}><span className="account-check" /><div className="grow"><strong>{field.label}</strong><small>{field.fieldKey} · {field.fieldType}</small></div><button className="button-danger small" onClick={() => deleteField.mutate({ id: field.id })}>Excluir</button></div>) : <div className="share-empty"><Settings2 size={22} /><p>Nenhum campo personalizado criado.</p></div>}</div></div>}
-    {tab === "pages" && <div className="panel settings-card">
-      <div className="share-list-header"><Facebook size={18} /><div><h3>Páginas conectadas</h3><p>{pages.length} páginas armazenadas · selecione uma para ver seus formulários e mapeamentos.</p></div><button className="button-secondary small" onClick={() => refresh.mutate()} disabled={refresh.isPending}><RefreshCw size={14} /> Atualizar formulários</button></div>
-      {returnedPageCount !== null && <div className="share-preview page-discovery-result"><strong>Diagnóstico da última autorização</strong><p>A API da Meta retornou <b>{returnedPageCount}</b> Páginas; o sistema armazenou {pages.length}. Se esperava 55, confira no diálogo da Meta quais ativos foram selecionados e se o usuário/app tem acesso a todas elas, depois use “Conectar Página” para autorizar novamente. “Atualizar formulários” não redescobre Páginas.</p></div>}
-      <div className="share-preview webhook-setup"><div><strong>OAuth e Webhook Meta</strong><p>URI de retorno OAuth — cadastre em Facebook Login → Valid OAuth Redirect URIs:</p><code>{webhook.data?.oauthRedirectUri ?? "Carregando URI…"}</code><p>Webhook Page → leadgen — cadastre em Meta for Developers → Webhooks:</p><code>{webhook.data?.endpoint ?? "Carregando endpoint…"}</code><p>Token de verificação: <code>{webhook.data?.verifyToken ?? "Carregando token…"}</code></p><small>O callback valida X-Hub-Signature-256 antes de buscar e salvar cada lead.</small></div></div>
-      {pages.length ? <div className="custom-field-list">{pages.map(page => <article className="share-link-card" key={page.id}>
-        <div className="share-card-top"><button className="lead-page-title" onClick={() => { setSelectedPageId(page.id); setSelectedFormId(null); }}><h4>{page.name}</h4><p>ID {page.id} · atualizada {new Date(page.updatedAt).toLocaleDateString("pt-BR")}</p></button><span className="share-status">{page.webhookSubscribed ? "Webhook ativo" : "Webhook pendente"}</span></div>
-        {page.lastError && <p className="settings-help">{page.lastError}</p>}
-        <div className="share-card-actions"><button className="button-secondary small" onClick={() => { setSelectedPageId(page.id); setSelectedFormId(null); }}>Formulários e campos</button><button className="button-secondary small" onClick={() => refresh.mutate()}><RefreshCw size={14} /> Sincronizar formulários</button><button className="button-danger small" onClick={() => disconnect.mutate({ pageId: page.id })}>Desconectar</button></div>
-      </article>)}</div> : <div className="share-empty"><Facebook size={24} /><p>Nenhuma Página foi retornada pela Meta nesta conexão. Reconecte e confira as permissões e os ativos selecionados na janela da Meta.</p><button className="button-primary" onClick={() => oauth.mutate()} disabled={oauth.isPending}>Conectar Página</button></div>}
-      {selectedPageId && <div className="lead-mapping-backdrop" onClick={() => { setSelectedPageId(null); setSelectedFormId(null); }}><aside className="lead-mapping-drawer" aria-label="Formulários e mapeamento da Página" onClick={event => event.stopPropagation()}>
-        <div className="lead-mapping-drawer-header"><div><p className="section-eyebrow">Página conectada</p><h3>{pages.find(page => page.id === selectedPageId)?.name ?? selectedPageId}</h3><p>{forms.filter(form => form.pageId === selectedPageId).length} formulários</p></div><button className="button-secondary small" onClick={() => { setSelectedPageId(null); setSelectedFormId(null); }}>Fechar</button></div>
-        {forms.filter(form => form.pageId === selectedPageId).length ? <div className="lead-form-list">{forms.filter(form => form.pageId === selectedPageId).map(form => {
-          const questions = form.fields ?? [];
-          const configured = questions.length > 0 && questions.every(question => mappings.data?.some(mapping => mapping.formId === form.id && mapping.metaFieldKey === (question.key ?? question.label ?? "unknown") && mapping.customFieldId !== null));
-          return <article className="share-link-card" key={form.id}><div className="share-card-top"><div><h4>{form.name}</h4><p>{form.status ?? "Status não informado"} · {questions.length} campos</p></div><span className={`share-status ${configured ? "configured" : "not-configured"}`}>{configured ? "Configurado" : "Não configurado"}</span></div>
-            <div className="share-card-actions"><button className="button-primary small" onClick={() => setSelectedFormId(selectedFormId === form.id ? null : form.id)}>{selectedFormId === form.id ? "Fechar mapeamento" : "Combinar campos"}</button><button className="button-secondary small" onClick={() => syncForm.mutate({ formId: form.id })}><RefreshCw size={14} /> Sincronizar leads</button></div>
-            {selectedFormId === form.id && <div className="lead-form-mapping-fields">{questions.length ? questions.map(question => { const key = question.key ?? question.label ?? "unknown"; const existing = mappings.data?.find(mapping => mapping.formId === form.id && mapping.metaFieldKey === key); return <div className="mapping-row" key={`${form.id}-${key}`}><div><strong>{question.label ?? key}</strong><small>{key}</small></div><select value={existing?.customFieldId?.toString() ?? ""} onChange={event => mapField.mutate({ formId: form.id, metaFieldKey: key, customFieldId: event.target.value ? Number(event.target.value) : null })}><option value="">Sem mapeamento</option>{fields.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}</select></div>; }) : <p className="settings-help">A Meta não retornou perguntas para este formulário; atualize a Página e confira se o formulário contém campos.</p>}</div>}
-          </article>;
-        })}</div> : <div className="share-empty"><Settings2 size={24} /><p>Nenhum formulário encontrado para esta Página. Use “Atualizar formulários” e confira o acesso do app à Página.</p></div>}
-      </aside></div>}
+    <div className="page-heading">
+      <div>
+        <p className="section-eyebrow">Meta Leads Ads</p>
+        <h2 className="page-title">Central de leads</h2>
+        <p className="section-detail">Conecte Páginas, sincronize formulários e acompanhe os contatos recebidos — tudo processado por Edge Functions e Supabase.</p>
+      </div>
+      <button className="button-primary" onClick={connectPage} disabled={!workspaceId || busy === "oauth"}>
+        <Facebook size={15} /> {busy === "oauth" ? "Conectando..." : "Conectar Página"}
+      </button>
+    </div>
+
+    <div className="share-tabs" role="tablist" aria-label="Seções de leads">
+      {tabs.map(item => <button key={item.id} role="tab" aria-selected={tab === item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>{item.label}</button>)}
+    </div>
+
+    {!workspaceId ? <div className="panel settings-card"><div className="share-empty"><Loader2 size={22} className="animate-spin" /><p>Preparando workspace...</p></div></div> : null}
+
+    {workspaceId && tab === "base" && <div className="panel settings-card">
+      <div className="share-list-header">
+        <Users size={18} />
+        <div><h3>Base de leads</h3><p>{leadTotal} leads no total · página de {PAGE_SIZE} registros.</p></div>
+        <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex)} disabled={leadsLoading}><RefreshCw size={14} /> Atualizar</button>
+      </div>
+      <label className="share-label"><span>Buscar lead</span><div className="search-wrap"><Search size={15} /><input className="share-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Nome, e-mail ou telefone (na página atual)" /></div></label>
+      {leadsLoading ? <p className="share-empty">Carregando base de leads…</p> : filteredLeads.length ? <>
+        <div className="shared-table-wrap">
+          <table>
+            <thead><tr><th>Lead</th><th>Conversões</th><th>Última conversão</th><th>Detalhes</th></tr></thead>
+            <tbody>
+              {filteredLeads.map(lead => {
+                const leadConversions = conversionsByLead.get(lead.id) ?? [];
+                const last = leadConversions[0];
+                const expanded = expandedLeadId === lead.id;
+                return <tr key={lead.id}>
+                  <td>
+                    <button className="lead-name" onClick={() => setExpandedLeadId(expanded ? null : lead.id)}>
+                      <strong>{lead.name || lead.email || lead.phone || "Lead"}</strong>
+                      <small>{lead.email || lead.phone || "Sem contato"}</small>
+                    </button>
+                  </td>
+                  <td>{lead.conversions_count}</td>
+                  <td>{last ? new Date(last.created_at).toLocaleString("pt-BR") : "—"}<small>{last?.campaign_name ?? last?.form_id ?? ""}</small></td>
+                  <td>
+                    <button className="button-secondary small" onClick={() => setExpandedLeadId(expanded ? null : lead.id)}>{expanded ? "Ocultar" : "Ver histórico"}</button>
+                    {expanded && <div className="lead-details">
+                      <p><b>Recebido:</b> {new Date(lead.created_at).toLocaleString("pt-BR")}</p>
+                      {leadConversions.length ? <><h4>Histórico de conversões</h4><ol>{leadConversions.map(conversion => <li key={conversion.id}>
+                        <b>{conversion.campaign_name ?? conversion.ad_name ?? "Conversão"}</b> — {conversion.form_id ?? "formulário não informado"} · {conversion.source} · {new Date(conversion.created_at).toLocaleString("pt-BR")}
+                      </li>)}</ol></> : <p>Nenhuma conversão registrada.</p>}
+                    </div>}
+                  </td>
+                </tr>;
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="leads-pagination">
+          <span>Página {pageIndex} de {totalPages} · {leadTotal} leads</span>
+          <div>
+            <button className="button-secondary small" disabled={pageIndex <= 1} onClick={() => setPageIndex(value => Math.max(1, value - 1))}>Anterior</button>
+            <button className="button-secondary small" disabled={pageIndex >= totalPages} onClick={() => setPageIndex(value => value + 1)}>Próxima</button>
+          </div>
+        </div>
+      </> : <div className="share-empty"><Users size={25} /><p>{search ? "Nenhum lead corresponde à busca nesta página." : pages.length ? "Nenhum lead recebido ainda. Aguarde novos envios ou rode a reconciliação." : "Conecte uma Página para começar a receber leads."}</p></div>}
     </div>}
 
+    {workspaceId && tab === "pages" && <div className="panel settings-card">
+      <div className="share-list-header">
+        <Facebook size={18} />
+        <div><h3>Páginas conectadas</h3><p>{pages.length} páginas armazenadas · selecione uma para ver formulários e mapeamentos.</p></div>
+        <button className="button-secondary small" onClick={runSync} disabled={busy === "sync"}><RefreshCw size={14} /> {busy === "sync" ? "Sincronizando..." : "Sincronizar"}</button>
+      </div>
+
+      <div className="share-preview webhook-setup">
+        <div>
+          <strong>Webhook Meta (Edge Function)</strong>
+          <p>Cadastre a URL abaixo em Meta for Developers → Webhooks, objeto <code>page</code>, campo <code>leadgen</code>:</p>
+          <code>{webhookEndpoint}</code>
+          <p>O token de verificação (<code>META_VERIFY_TOKEN</code>), o <code>App ID</code> e o <code>App Secret</code> ficam nos segredos do Supabase — não são editados por aqui.</p>
+          <small>A Edge Function valida <code>X-Hub-Signature-256</code> antes de enfileirar cada lead.</small>
+        </div>
+      </div>
+
+      {pages.length ? <div className="custom-field-list">
+        {pages.map(page => <article className="share-link-card" key={page.id}>
+          <div className="share-card-top">
+            <button className="lead-page-title" onClick={() => { setSelectedPageId(page.id); setSelectedFormId(null); }}>
+              <h4>{page.name ?? page.page_id}</h4>
+              <p>ID {page.page_id} · atualizada {new Date(page.updated_at).toLocaleDateString("pt-BR")}</p>
+            </button>
+            <span className={`share-status ${page.subscribed && page.active ? "configured" : "not-configured"}`}>
+              {page.subscribed && page.active ? "Captura ativa" : page.token_status !== "ok" ? "Sem token" : "Captura inativa"}
+            </span>
+          </div>
+          {page.last_error && <p className="settings-help">{page.last_error}</p>}
+          <div className="share-card-actions">
+            <button className="button-secondary small" onClick={() => { setSelectedPageId(page.id); setSelectedFormId(null); }}>Formulários e mapeamento</button>
+            {page.subscribed && page.active
+              ? <button className="button-danger small" disabled={busy === `page:${page.id}`} onClick={() => configurePage(page, false)}>Desativar captura</button>
+              : <button className="button-primary small" disabled={busy === `page:${page.id}` || page.token_status !== "ok"} onClick={() => configurePage(page, true)}><CheckCircle2 size={14} /> Ativar captura</button>}
+          </div>
+        </article>)}
+      </div> : <div className="share-empty"><Facebook size={24} /><p>Nenhuma Página armazenada. Use “Conectar Página” e escolha os ativos no diálogo da Meta.</p><button className="button-primary" onClick={connectPage} disabled={busy === "oauth"}>Conectar Página</button></div>}
+    </div>}
+
+    {selectedPage && <div className="lead-mapping-backdrop" onClick={() => { setSelectedPageId(null); setSelectedFormId(null); }}>
+      <aside className="lead-mapping-drawer" aria-label="Formulários e mapeamento da Página" onClick={event => event.stopPropagation()}>
+        <div className="lead-mapping-drawer-header">
+          <div>
+            <p className="section-eyebrow">Página conectada</p>
+            <h3>{selectedPage.name ?? selectedPage.page_id}</h3>
+            <p>{pageForms.length} formulários</p>
+          </div>
+          <button className="button-secondary small" onClick={() => { setSelectedPageId(null); setSelectedFormId(null); }}>Fechar</button>
+        </div>
+        {pageForms.length ? <div className="lead-form-list">
+          {pageForms.map(form => {
+            const questions = form.questions ?? [];
+            const configured = questions.length > 0 && questions.every(question => Boolean(mappings.find(mapping => mapping.form_id === form.form_id && mapping.meta_field_key === questionKey(question))?.target_field));
+            const open = selectedFormId === form.form_id;
+            return <article className="share-link-card" key={form.id}>
+              <div className="share-card-top">
+                <div><h4>{form.name ?? form.form_id}</h4><p>{form.status ?? "Status não informado"} · {questions.length} campos</p></div>
+                <span className={`share-status ${configured ? "configured" : "not-configured"}`}>{configured ? "Mapeado" : "Não mapeado"}</span>
+              </div>
+              <div className="share-card-actions">
+                <button className="button-primary small" onClick={() => setSelectedFormId(open ? null : form.form_id)}>{open ? "Fechar mapeamento" : "Combinar campos"}</button>
+              </div>
+              {open && <div className="lead-form-mapping-fields">
+                {questions.length ? questions.map(question => {
+                  const key = questionKey(question);
+                  const existing = mappings.find(mapping => mapping.form_id === form.form_id && mapping.meta_field_key === key);
+                  return <div className="mapping-row" key={`${form.form_id}-${key}`}>
+                    <div><strong>{question.label ?? key}</strong><small>{key}</small></div>
+                    <input
+                      className="share-input"
+                      list={`target-${form.form_id}-${key}`}
+                      defaultValue={existing?.target_field ?? ""}
+                      placeholder="ex.: name, email, phone"
+                      onBlur={event => { if (event.target.value.trim() !== (existing?.target_field ?? "")) void saveMapping(form.form_id, key, event.target.value); }}
+                      onKeyDown={event => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }}
+                    />
+                    <datalist id={`target-${form.form_id}-${key}`}>{TARGET_SUGGESTIONS.map(suggestion => <option key={suggestion} value={suggestion} />)}</datalist>
+                  </div>;
+                }) : <p className="settings-help">A Meta não retornou perguntas para este formulário. Rode “Sincronizar” e confira o acesso do app à Página.</p>}
+              </div>}
+            </article>;
+          })}
+        </div> : <div className="share-empty"><Settings2 size={24} /><p>Nenhum formulário encontrado para esta Página. Rode “Sincronizar” e confira o acesso do app à Página.</p></div>}
+      </aside>
+    </div>}
   </section>;
 }

@@ -51,6 +51,6 @@ export async function saveMetaAccessToken(token: string, updatedByOpenId: string
   const db = await getDb();
   if (!db) throw new Error("Banco de dados indisponível para salvar o token.");
   const encryptedAccessToken = encrypt(normalized);
-  await db.insert(metaApiSettings).values({ id: SETTINGS_ID, encryptedAccessToken, tokenLast4: normalized.slice(-4), updatedByOpenId }).onDuplicateKeyUpdate({ set: { encryptedAccessToken, tokenLast4: normalized.slice(-4), updatedByOpenId, updatedAt: new Date() } });
+  await db.insert(metaApiSettings).values({ id: SETTINGS_ID, encryptedAccessToken, tokenLast4: normalized.slice(-4), updatedByOpenId }).onConflictDoUpdate({ target: metaApiSettings.id, set: { encryptedAccessToken, tokenLast4: normalized.slice(-4), updatedByOpenId, updatedAt: new Date() } });
   return getMetaSettingsSummary();
 }
