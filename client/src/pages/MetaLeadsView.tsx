@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Facebook, Loader2, RefreshCw, Search, Settings2, Users } from "lucide-react";
+import { CheckCircle2, Facebook, Loader2, Plus, RefreshCw, Search, Settings2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { startLogin } from "@/const";
 
-type LeadsTab = "base" | "pages";
+type LeadsTab = "base" | "campos" | "pages";
 
 type PageRow = {
   id: string;
@@ -53,11 +53,26 @@ type ConversionRow = {
 
 type MappingRow = { form_id: string; meta_field_key: string; target_field: string };
 
+type CustomFieldRow = { id: string; label: string; field_key: string; field_type: string };
+
 const PAGE_SIZE = 25;
 const TARGET_SUGGESTIONS = ["name", "email", "phone", "city", "company", "message"];
+const CUSTOM_FIELD_TYPES = ["text", "email", "phone", "date", "number"] as const;
+
+/** Gera a chave do campo a partir do rótulo (minúscula, sem acento, com _). */
+function slugifyFieldKey(label: string): string {
+  return label
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 60);
+}
 
 const tabs: Array<{ id: LeadsTab; label: string }> = [
   { id: "base", label: "Base de leads" },
+  { id: "campos", label: "Campos personalizados" },
   { id: "pages", label: "Páginas conectadas" },
 ];
 
@@ -97,6 +112,9 @@ export default function MetaLeadsView() {
   const [pages, setPages] = useState<PageRow[]>([]);
   const [forms, setForms] = useState<FormRow[]>([]);
   const [mappings, setMappings] = useState<MappingRow[]>([]);
+  const [customFields, setCustomFields] = useState<CustomFieldRow[]>([]);
+  const [newFieldLabel, setNewFieldLabel] = useState("");
+  const [newFieldType, setNewFieldType] = useState<string>("text");
   const [busy, setBusy] = useState<string | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [selectedFormId, setSelectedFormId] = useState<string | null>(null);
@@ -134,7 +152,7 @@ export default function MetaLeadsView() {
   }, []);
 
   const loadStructure = useCallback(async (ws: string) => {
-    const [pageResult, formResult, mappingResult] = await Promise.all([
+    const [pageResult, formResult, mappingResult, fieldResult] = await Promise.all([
       supabase
         .from("pages")
         .select("id,page_id,name,token_status,subscribed,active,last_error,discovery_status,updated_at")
@@ -145,11 +163,14 @@ export default function MetaLeadsView() {
         .select("id,page_id,form_id,name,status,questions,last_synced_at")
         .eq("workspace_id", ws),
       supabase.from("field_mappings").select("form_id,meta_field_key,target_field").eq("workspace_id", ws),
+      supabase.from("custom_fields").select("id,label,field_key,field_type").eq("workspace_id", ws).order("label", { ascending: true }),
     ]);
     if (pageResult.error) toast.error("Falha ao carregar páginas", { description: pageResult.error.message });
+    if (fieldResult.error) toast.error("Falha ao carregar campos personalizados", { description: fieldResult.error.message });
     setPages((pageResult.data ?? []) as PageRow[]);
     setForms((formResult.data ?? []) as FormRow[]);
     setMappings((mappingResult.data ?? []) as MappingRow[]);
+    setCustomFields((fieldResult.data ?? []) as CustomFieldRow[]);
   }, []);
 
   // Garante um workspace para o usuário autenticado (as Edge Functions exigem vínculo).
@@ -272,6 +293,68 @@ export default function MetaLeadsView() {
     [workspaceId]
   );
 
+  const createCustomField = useCallback(async () => {
+    if (!workspaceId) return;
+    const label = newFieldLabel.trim();
+    const fieldKey = slugifyFieldKey(label);
+    if (!label || !fieldKey) {
+      toast.error("Informe o nome do campo");
+      return;
+    }
+    setBusy("field:new");
+    const { data, error } = await supabase
+      .from("custom_fields")
+      .insert({ workspace_id: workspaceId, label, field_key: fieldKey, field_type: newFieldType })
+      .select("id,label,field_key,field_type")
+      .single();
+    setBusy(null);
+    if (error) {
+      toast.error("Não foi possível criar o campo", {
+        description: error.code === "23505" ? "Já existe um campo com essa chave." : error.message,
+      });
+      return;
+    }
+    const created = data as CustomFieldRow;
+    setCustomFields(prev => [...prev, created].sort((a, b) => a.label.localeCompare(b.label, "pt-BR")));
+    setNewFieldLabel("");
+    toast.success("Campo criado", { description: `${created.label} · ${created.field_key}` });
+  }, [workspaceId, newFieldLabel, newFieldType]);
+
+  const updateCustomField = useCallback(
+    async (field: CustomFieldRow, patch: Partial<Pick<CustomFieldRow, "label" | "field_type">>) => {
+      if (!workspaceId) return;
+      const { error } = await supabase.from("custom_fields").update(patch).eq("id", field.id);
+      if (error) {
+        toast.error("Não foi possível atualizar o campo", { description: error.message });
+        return;
+      }
+      setCustomFields(prev => prev.map(item => (item.id === field.id ? { ...item, ...patch } : item)));
+      toast.success("Campo atualizado", { description: patch.label ?? field.label });
+    },
+    [workspaceId]
+  );
+
+  const removeCustomField = useCallback(
+    async (field: CustomFieldRow) => {
+      if (!workspaceId) return;
+      setBusy(`field:${field.id}`);
+      const { error } = await supabase.from("custom_fields").delete().eq("id", field.id);
+      if (!error) {
+        // Remove também os mapeamentos que apontavam para este campo.
+        await supabase.from("field_mappings").delete().eq("workspace_id", workspaceId).eq("target_field", field.field_key);
+        setCustomFields(prev => prev.filter(item => item.id !== field.id));
+        setMappings(prev => prev.filter(mapping => mapping.target_field !== field.field_key));
+      }
+      setBusy(null);
+      if (error) {
+        toast.error("Não foi possível remover o campo", { description: error.message });
+        return;
+      }
+      toast.success("Campo removido", { description: field.label });
+    },
+    [workspaceId]
+  );
+
   const conversionsByLead = useMemo(() => {
     const map = new Map<string, ConversionRow[]>();
     for (const conversion of conversions) {
@@ -367,6 +450,58 @@ export default function MetaLeadsView() {
       </> : <div className="share-empty"><Users size={25} /><p>{search ? "Nenhum lead corresponde à busca nesta página." : pages.length ? "Nenhum lead recebido ainda. Aguarde novos envios ou rode a reconciliação." : "Conecte uma Página para começar a receber leads."}</p></div>}
     </div>}
 
+    {workspaceId && tab === "campos" && <div className="panel settings-card">
+      <div className="share-list-header">
+        <Settings2 size={18} />
+        <div><h3>Campos personalizados</h3><p>{customFields.length} campos cadastrados · use-os para mapear as perguntas dos formulários.</p></div>
+      </div>
+
+      <div className="mapping-stack">
+        <label className="share-label"><span>Nome do campo</span>
+          <input
+            className="share-input"
+            value={newFieldLabel}
+            onChange={event => setNewFieldLabel(event.target.value)}
+            onKeyDown={event => { if (event.key === "Enter") void createCustomField(); }}
+            placeholder="ex.: Cidade, Empresa, Renda mensal"
+          />
+        </label>
+        <label className="share-label"><span>Tipo</span>
+          <select className="share-input" value={newFieldType} onChange={event => setNewFieldType(event.target.value)}>
+            {CUSTOM_FIELD_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+          </select>
+        </label>
+        <div className="share-card-actions">
+          <small className="settings-help">Chave: <code>{slugifyFieldKey(newFieldLabel) || "—"}</code></small>
+          <button className="button-primary small" onClick={() => void createCustomField()} disabled={!newFieldLabel.trim() || busy === "field:new"}>
+            <Plus size={14} /> {busy === "field:new" ? "Criando..." : "Criar campo"}
+          </button>
+        </div>
+      </div>
+
+      {customFields.length ? <div className="custom-field-list">
+        {customFields.map(field => <article className="share-link-card" key={field.id}>
+          <div className="share-card-top">
+            <div className="grow">
+              <input
+                className="share-input"
+                defaultValue={field.label}
+                placeholder="Nome do campo"
+                onBlur={event => { const label = event.target.value.trim(); if (label && label !== field.label) void updateCustomField(field, { label }); }}
+              />
+              <p><code>{field.field_key}</code></p>
+            </div>
+            <select className="share-input" value={field.field_type} onChange={event => void updateCustomField(field, { field_type: event.target.value })}>
+              {CUSTOM_FIELD_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+            </select>
+          </div>
+          <div className="share-card-actions">
+            <button className="button-danger small" disabled={busy === `field:${field.id}`} onClick={() => void removeCustomField(field)}>Excluir</button>
+          </div>
+        </article>)}
+      </div> : <div className="share-empty"><Settings2 size={24} /><p>Nenhum campo cadastrado. Crie o primeiro acima para poder mapear as perguntas dos formulários.</p></div>}
+    </div>}
+
     {workspaceId && tab === "pages" && <div className="panel settings-card">
       <div className="share-list-header">
         <Facebook size={18} />
@@ -435,15 +570,25 @@ export default function MetaLeadsView() {
                   const existing = mappings.find(mapping => mapping.form_id === form.form_id && mapping.meta_field_key === key);
                   return <div className="mapping-row" key={`${form.form_id}-${key}`}>
                     <div><strong>{question.label ?? key}</strong><small>{key}</small></div>
-                    <input
+                    {customFields.length ? <select
+                      className="share-input"
+                      value={existing?.target_field ?? ""}
+                      onChange={event => void saveMapping(form.form_id, key, event.target.value)}
+                    >
+                      <option value="">— não mapeado —</option>
+                      {customFields.map(field => <option key={field.id} value={field.field_key}>{field.label}</option>)}
+                      {existing?.target_field && !customFields.some(field => field.field_key === existing.target_field)
+                        ? <option value={existing.target_field}>{existing.target_field} (não cadastrado)</option>
+                        : null}
+                    </select> : <input
                       className="share-input"
                       list={`target-${form.form_id}-${key}`}
                       defaultValue={existing?.target_field ?? ""}
                       placeholder="ex.: name, email, phone"
                       onBlur={event => { if (event.target.value.trim() !== (existing?.target_field ?? "")) void saveMapping(form.form_id, key, event.target.value); }}
                       onKeyDown={event => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }}
-                    />
-                    <datalist id={`target-${form.form_id}-${key}`}>{TARGET_SUGGESTIONS.map(suggestion => <option key={suggestion} value={suggestion} />)}</datalist>
+                    />}
+                    {customFields.length ? null : <datalist id={`target-${form.form_id}-${key}`}>{TARGET_SUGGESTIONS.map(suggestion => <option key={suggestion} value={suggestion} />)}</datalist>}
                   </div>;
                 }) : <p className="settings-help">A Meta não retornou perguntas para este formulário. Rode “Sincronizar” e confira o acesso do app à Página.</p>}
               </div>}

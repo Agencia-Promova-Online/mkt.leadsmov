@@ -72,7 +72,7 @@ type GraphAccount = { id: string; name?: string; currency?: string; account_stat
 const apiVersion = Deno.env.get("META_GRAPH_API_VERSION") ?? "v26.0";
 const envMetaToken = Deno.env.get("META_ACCESS_TOKEN") ?? "";
 const tokenSecret = Deno.env.get("JWT_SECRET") ?? "meta-ads-command-center-secret";
-const webhookVerifyToken = Deno.env.get("META_WEBHOOK_VERIFY_TOKEN") ?? "";
+const webhookVerifyToken = Deno.env.get("META_VERIFY_TOKEN") ?? "";
 
 // Estado por isolate (Edge Functions são stateless): cache efêmero de contas e
 // último timestamp/erro observados. Não persiste entre invocações.

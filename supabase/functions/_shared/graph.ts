@@ -35,6 +35,31 @@ export class GraphApiError extends Error {
   }
 }
 
+// Códigos de limite de requisições da Graph API (cota do app/usuário).
+const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80004]);
+const RETRY_DELAYS_MS = [1500, 4000, 10000, 20000, 30000];
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// GET com retry exponencial: o sync faz centenas de chamadas em rajada e a Meta
+// responde "(#4) Application request limit reached"; sem retry os ativos sumiriam
+// silenciosamente (as listagens devolvem lista vazia).
+async function fetchGraphJson<T>(url: string): Promise<T & { error?: GraphError }> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url);
+    const body = (await res.json()) as T & { error?: GraphError };
+    const code = body?.error?.code;
+    const isRateLimit = typeof code === "number" && RATE_LIMIT_CODES.has(code);
+    if (isRateLimit && attempt < RETRY_DELAYS_MS.length) {
+      await sleep(RETRY_DELAYS_MS[attempt]);
+      continue;
+    }
+    return body;
+  }
+}
+
 // GET único na Graph API. `path` é relativo (ex.: "me/accounts" ou "{id}").
 export async function graphGet<T>(
   path: string,
@@ -46,8 +71,7 @@ export async function graphGet<T>(
   url.searchParams.set("access_token", token);
   if (META_APP_SECRET) url.searchParams.set("appsecret_proof", await appsecretProof(token));
 
-  const res = await fetch(url.toString());
-  const body = (await res.json()) as T & { error?: GraphError };
+  const body = await fetchGraphJson<T>(url.toString());
   if (body && typeof body === "object" && "error" in body && body.error) {
     throw new GraphApiError(body.error.message ?? "Erro da Graph API", body.error.code, body.error.error_subcode);
   }
@@ -74,8 +98,7 @@ export async function listGraphPages<T>(
     if (META_APP_SECRET && !url.searchParams.has("appsecret_proof")) {
       url.searchParams.set("appsecret_proof", await appsecretProof(token));
     }
-    const res = await fetch(url.toString());
-    const body = (await res.json()) as GraphList<T>;
+    const body = await fetchGraphJson<GraphList<T>>(url.toString());
     if (body.error) throw new GraphApiError(body.error.message ?? "Erro da Graph API", body.error.code, body.error.error_subcode);
     if (body.data) out.push(...body.data);
     nextUrl = body.paging?.next ?? null;

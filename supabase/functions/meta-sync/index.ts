@@ -128,6 +128,15 @@ Deno.serve(async (req) => {
       clientPages.data.forEach((p) => addPage(p, "client", bm.id));
       ownedAccounts.data.forEach((a) => addAccount(a, "owned", bm.id));
       clientAccounts.data.forEach((a) => addAccount(a, "client", bm.id));
+      const bmResults: Array<[string, { error?: string }]> = [
+        ["owned_pages", ownedPages],
+        ["client_pages", clientPages],
+        ["owned_ad_accounts", ownedAccounts],
+        ["client_ad_accounts", clientAccounts],
+      ];
+      for (const [label, result] of bmResults) {
+        if (result.error) warnings.push(`Portfólio ${bm.name ?? bm.id} (${bm.id}) → ${label}: ${result.error}`);
+      }
     }
 
     // Contas de anúncio do usuário.
