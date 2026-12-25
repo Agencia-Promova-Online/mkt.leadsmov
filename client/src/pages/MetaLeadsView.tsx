@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Facebook, Loader2, Plus, RefreshCw, Search, Settings2, Users } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, Facebook, Loader2, RefreshCw, Settings2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { startLogin } from "@/const";
-
-type LeadsTab = "base" | "campos" | "pages";
 
 type PageRow = {
   id: string;
@@ -31,50 +29,11 @@ type FormRow = {
   last_synced_at: string | null;
 };
 
-type LeadRow = {
-  id: string;
-  name: string | null;
-  email: string | null;
-  phone: string | null;
-  conversions_count: number;
-  created_at: string;
-};
-
-type ConversionRow = {
-  id: string;
-  lead_id: string | null;
-  form_id: string | null;
-  page_id: string | null;
-  ad_name: string | null;
-  campaign_name: string | null;
-  source: string;
-  created_at: string;
-};
-
 type MappingRow = { form_id: string; meta_field_key: string; target_field: string };
 
 type CustomFieldRow = { id: string; label: string; field_key: string; field_type: string };
 
-const PAGE_SIZE = 25;
 const TARGET_SUGGESTIONS = ["name", "email", "phone", "city", "company", "message"];
-const CUSTOM_FIELD_TYPES = ["text", "email", "phone", "date", "number"] as const;
-
-/** Gera a chave do campo a partir do rótulo (minúscula, sem acento, com _). */
-function slugifyFieldKey(label: string): string {
-  return label
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 60);
-}
-
-const tabs: Array<{ id: LeadsTab; label: string }> = [
-  { id: "base", label: "Base de leads" },
-  { id: "campos", label: "Campos personalizados" },
-  { id: "pages", label: "Páginas conectadas" },
-];
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const webhookEndpoint = supabaseUrl ? `${supabaseUrl.replace(/\/$/, "")}/functions/v1/meta-webhook` : "—";
@@ -101,55 +60,13 @@ function questionKey(question: FormQuestion): string {
 export default function MetaLeadsView() {
   const { isAuthenticated, loading: authLoading } = useAuth();
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
-  const [tab, setTab] = useState<LeadsTab>("base");
-  const [search, setSearch] = useState("");
-  const [pageIndex, setPageIndex] = useState(1);
-  const [expandedLeadId, setExpandedLeadId] = useState<string | null>(null);
-  const [leads, setLeads] = useState<LeadRow[]>([]);
-  const [leadTotal, setLeadTotal] = useState(0);
-  const [conversions, setConversions] = useState<ConversionRow[]>([]);
-  const [leadsLoading, setLeadsLoading] = useState(false);
   const [pages, setPages] = useState<PageRow[]>([]);
   const [forms, setForms] = useState<FormRow[]>([]);
   const [mappings, setMappings] = useState<MappingRow[]>([]);
   const [customFields, setCustomFields] = useState<CustomFieldRow[]>([]);
-  const [newFieldLabel, setNewFieldLabel] = useState("");
-  const [newFieldType, setNewFieldType] = useState<string>("text");
   const [busy, setBusy] = useState<string | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [selectedFormId, setSelectedFormId] = useState<string | null>(null);
-
-  const loadLeads = useCallback(async (ws: string, page: number) => {
-    setLeadsLoading(true);
-    const from = (page - 1) * PAGE_SIZE;
-    const to = from + PAGE_SIZE - 1;
-    const { data, error, count } = await supabase
-      .from("leads")
-      .select("id,name,email,phone,conversions_count,created_at", { count: "exact" })
-      .eq("workspace_id", ws)
-      .order("created_at", { ascending: false })
-      .range(from, to);
-    if (error) {
-      toast.error("Falha ao carregar leads", { description: error.message });
-      setLeadsLoading(false);
-      return;
-    }
-    const rows = (data ?? []) as LeadRow[];
-    setLeads(rows);
-    setLeadTotal(count ?? 0);
-    const ids = rows.map(row => row.id);
-    if (ids.length) {
-      const { data: convData } = await supabase
-        .from("conversions")
-        .select("id,lead_id,form_id,page_id,ad_name,campaign_name,source,created_at")
-        .in("lead_id", ids)
-        .order("created_at", { ascending: false });
-      setConversions((convData ?? []) as ConversionRow[]);
-    } else {
-      setConversions([]);
-    }
-    setLeadsLoading(false);
-  }, []);
 
   const loadStructure = useCallback(async (ws: string) => {
     const [pageResult, formResult, mappingResult, fieldResult] = await Promise.all([
@@ -195,11 +112,6 @@ export default function MetaLeadsView() {
     if (!workspaceId) return;
     void loadStructure(workspaceId);
   }, [workspaceId, loadStructure]);
-
-  useEffect(() => {
-    if (!workspaceId) return;
-    void loadLeads(workspaceId, pageIndex);
-  }, [workspaceId, pageIndex, loadLeads]);
 
   const connectPage = useCallback(async () => {
     if (!workspaceId) return;
@@ -293,86 +205,6 @@ export default function MetaLeadsView() {
     [workspaceId]
   );
 
-  const createCustomField = useCallback(async () => {
-    if (!workspaceId) return;
-    const label = newFieldLabel.trim();
-    const fieldKey = slugifyFieldKey(label);
-    if (!label || !fieldKey) {
-      toast.error("Informe o nome do campo");
-      return;
-    }
-    setBusy("field:new");
-    const { data, error } = await supabase
-      .from("custom_fields")
-      .insert({ workspace_id: workspaceId, label, field_key: fieldKey, field_type: newFieldType })
-      .select("id,label,field_key,field_type")
-      .single();
-    setBusy(null);
-    if (error) {
-      toast.error("Não foi possível criar o campo", {
-        description: error.code === "23505" ? "Já existe um campo com essa chave." : error.message,
-      });
-      return;
-    }
-    const created = data as CustomFieldRow;
-    setCustomFields(prev => [...prev, created].sort((a, b) => a.label.localeCompare(b.label, "pt-BR")));
-    setNewFieldLabel("");
-    toast.success("Campo criado", { description: `${created.label} · ${created.field_key}` });
-  }, [workspaceId, newFieldLabel, newFieldType]);
-
-  const updateCustomField = useCallback(
-    async (field: CustomFieldRow, patch: Partial<Pick<CustomFieldRow, "label" | "field_type">>) => {
-      if (!workspaceId) return;
-      const { error } = await supabase.from("custom_fields").update(patch).eq("id", field.id);
-      if (error) {
-        toast.error("Não foi possível atualizar o campo", { description: error.message });
-        return;
-      }
-      setCustomFields(prev => prev.map(item => (item.id === field.id ? { ...item, ...patch } : item)));
-      toast.success("Campo atualizado", { description: patch.label ?? field.label });
-    },
-    [workspaceId]
-  );
-
-  const removeCustomField = useCallback(
-    async (field: CustomFieldRow) => {
-      if (!workspaceId) return;
-      setBusy(`field:${field.id}`);
-      const { error } = await supabase.from("custom_fields").delete().eq("id", field.id);
-      if (!error) {
-        // Remove também os mapeamentos que apontavam para este campo.
-        await supabase.from("field_mappings").delete().eq("workspace_id", workspaceId).eq("target_field", field.field_key);
-        setCustomFields(prev => prev.filter(item => item.id !== field.id));
-        setMappings(prev => prev.filter(mapping => mapping.target_field !== field.field_key));
-      }
-      setBusy(null);
-      if (error) {
-        toast.error("Não foi possível remover o campo", { description: error.message });
-        return;
-      }
-      toast.success("Campo removido", { description: field.label });
-    },
-    [workspaceId]
-  );
-
-  const conversionsByLead = useMemo(() => {
-    const map = new Map<string, ConversionRow[]>();
-    for (const conversion of conversions) {
-      if (!conversion.lead_id) continue;
-      const list = map.get(conversion.lead_id) ?? [];
-      list.push(conversion);
-      map.set(conversion.lead_id, list);
-    }
-    return map;
-  }, [conversions]);
-
-  const filteredLeads = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase("pt-BR");
-    if (!query) return leads;
-    return leads.filter(lead => `${lead.name ?? ""} ${lead.email ?? ""} ${lead.phone ?? ""}`.toLocaleLowerCase("pt-BR").includes(query));
-  }, [leads, search]);
-
-  const totalPages = Math.max(1, Math.ceil(leadTotal / PAGE_SIZE));
   const selectedPage = pages.find(page => page.id === selectedPageId) ?? null;
   const pageForms = selectedPage ? forms.filter(form => form.page_id === selectedPage.page_id) : [];
 
@@ -380,129 +212,24 @@ export default function MetaLeadsView() {
     return <section className="settings-page"><div className="settings-loading"><RefreshCw className="animate-spin" size={18} /> Validando acesso...</div></section>;
   }
   if (!isAuthenticated) {
-    return <section className="settings-page"><div className="settings-login"><Users size={30} /><h2>Central de leads protegida</h2><p>Entre para conectar Páginas, sincronizar formulários e acompanhar os leads recebidos.</p><button className="button-primary" onClick={() => startLogin()}>Entrar para continuar</button></div></section>;
+    return <section className="settings-page"><div className="settings-login"><Users size={30} /><h2>Páginas protegidas</h2><p>Entre para conectar Páginas e configurar a captura de leads.</p><button className="button-primary" onClick={() => startLogin()}>Entrar para continuar</button></div></section>;
   }
 
   return <section className="settings-page" id="meta-leads">
     <div className="page-heading">
       <div>
         <p className="section-eyebrow">Meta Leads Ads</p>
-        <h2 className="page-title">Central de leads</h2>
-        <p className="section-detail">Conecte Páginas, sincronize formulários e acompanhe os contatos recebidos — tudo processado por Edge Functions e Supabase.</p>
+        <h2 className="page-title">Páginas conectadas</h2>
+        <p className="section-detail">Conecte Páginas da Meta, sincronize formulários e configure a captura dos leads — processado por Edge Functions e Supabase.</p>
       </div>
       <button className="button-primary" onClick={connectPage} disabled={!workspaceId || busy === "oauth"}>
         <Facebook size={15} /> {busy === "oauth" ? "Conectando..." : "Conectar Página"}
       </button>
     </div>
 
-    <div className="share-tabs" role="tablist" aria-label="Seções de leads">
-      {tabs.map(item => <button key={item.id} role="tab" aria-selected={tab === item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>{item.label}</button>)}
-    </div>
-
     {!workspaceId ? <div className="panel settings-card"><div className="share-empty"><Loader2 size={22} className="animate-spin" /><p>Preparando workspace...</p></div></div> : null}
 
-    {workspaceId && tab === "base" && <div className="panel settings-card">
-      <div className="share-list-header">
-        <Users size={18} />
-        <div><h3>Base de leads</h3><p>{leadTotal} leads no total · página de {PAGE_SIZE} registros.</p></div>
-        <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex)} disabled={leadsLoading}><RefreshCw size={14} /> Atualizar</button>
-      </div>
-      <label className="share-label"><span>Buscar lead</span><div className="search-wrap"><Search size={15} /><input className="share-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Nome, e-mail ou telefone (na página atual)" /></div></label>
-      {leadsLoading ? <p className="share-empty">Carregando base de leads…</p> : filteredLeads.length ? <>
-        <div className="shared-table-wrap">
-          <table>
-            <thead><tr><th>Lead</th><th>Conversões</th><th>Última conversão</th><th>Detalhes</th></tr></thead>
-            <tbody>
-              {filteredLeads.map(lead => {
-                const leadConversions = conversionsByLead.get(lead.id) ?? [];
-                const last = leadConversions[0];
-                const expanded = expandedLeadId === lead.id;
-                return <tr key={lead.id}>
-                  <td>
-                    <button className="lead-name" onClick={() => setExpandedLeadId(expanded ? null : lead.id)}>
-                      <strong>{lead.name || lead.email || lead.phone || "Lead"}</strong>
-                      <small>{lead.email || lead.phone || "Sem contato"}</small>
-                    </button>
-                  </td>
-                  <td>{lead.conversions_count}</td>
-                  <td>{last ? new Date(last.created_at).toLocaleString("pt-BR") : "—"}<small>{last?.campaign_name ?? last?.form_id ?? ""}</small></td>
-                  <td>
-                    <button className="button-secondary small" onClick={() => setExpandedLeadId(expanded ? null : lead.id)}>{expanded ? "Ocultar" : "Ver histórico"}</button>
-                    {expanded && <div className="lead-details">
-                      <p><b>Recebido:</b> {new Date(lead.created_at).toLocaleString("pt-BR")}</p>
-                      {leadConversions.length ? <><h4>Histórico de conversões</h4><ol>{leadConversions.map(conversion => <li key={conversion.id}>
-                        <b>{conversion.campaign_name ?? conversion.ad_name ?? "Conversão"}</b> — {conversion.form_id ?? "formulário não informado"} · {conversion.source} · {new Date(conversion.created_at).toLocaleString("pt-BR")}
-                      </li>)}</ol></> : <p>Nenhuma conversão registrada.</p>}
-                    </div>}
-                  </td>
-                </tr>;
-              })}
-            </tbody>
-          </table>
-        </div>
-        <div className="leads-pagination">
-          <span>Página {pageIndex} de {totalPages} · {leadTotal} leads</span>
-          <div>
-            <button className="button-secondary small" disabled={pageIndex <= 1} onClick={() => setPageIndex(value => Math.max(1, value - 1))}>Anterior</button>
-            <button className="button-secondary small" disabled={pageIndex >= totalPages} onClick={() => setPageIndex(value => value + 1)}>Próxima</button>
-          </div>
-        </div>
-      </> : <div className="share-empty"><Users size={25} /><p>{search ? "Nenhum lead corresponde à busca nesta página." : pages.length ? "Nenhum lead recebido ainda. Aguarde novos envios ou rode a reconciliação." : "Conecte uma Página para começar a receber leads."}</p></div>}
-    </div>}
-
-    {workspaceId && tab === "campos" && <div className="panel settings-card">
-      <div className="share-list-header">
-        <Settings2 size={18} />
-        <div><h3>Campos personalizados</h3><p>{customFields.length} campos cadastrados · use-os para mapear as perguntas dos formulários.</p></div>
-      </div>
-
-      <div className="mapping-stack">
-        <label className="share-label"><span>Nome do campo</span>
-          <input
-            className="share-input"
-            value={newFieldLabel}
-            onChange={event => setNewFieldLabel(event.target.value)}
-            onKeyDown={event => { if (event.key === "Enter") void createCustomField(); }}
-            placeholder="ex.: Cidade, Empresa, Renda mensal"
-          />
-        </label>
-        <label className="share-label"><span>Tipo</span>
-          <select className="share-input" value={newFieldType} onChange={event => setNewFieldType(event.target.value)}>
-            {CUSTOM_FIELD_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
-          </select>
-        </label>
-        <div className="share-card-actions">
-          <small className="settings-help">Chave: <code>{slugifyFieldKey(newFieldLabel) || "—"}</code></small>
-          <button className="button-primary small" onClick={() => void createCustomField()} disabled={!newFieldLabel.trim() || busy === "field:new"}>
-            <Plus size={14} /> {busy === "field:new" ? "Criando..." : "Criar campo"}
-          </button>
-        </div>
-      </div>
-
-      {customFields.length ? <div className="custom-field-list">
-        {customFields.map(field => <article className="share-link-card" key={field.id}>
-          <div className="share-card-top">
-            <div className="grow">
-              <input
-                className="share-input"
-                defaultValue={field.label}
-                placeholder="Nome do campo"
-                onBlur={event => { const label = event.target.value.trim(); if (label && label !== field.label) void updateCustomField(field, { label }); }}
-              />
-              <p><code>{field.field_key}</code></p>
-            </div>
-            <select className="share-input" value={field.field_type} onChange={event => void updateCustomField(field, { field_type: event.target.value })}>
-              {CUSTOM_FIELD_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
-            </select>
-          </div>
-          <div className="share-card-actions">
-            <button className="button-danger small" disabled={busy === `field:${field.id}`} onClick={() => void removeCustomField(field)}>Excluir</button>
-          </div>
-        </article>)}
-      </div> : <div className="share-empty"><Settings2 size={24} /><p>Nenhum campo cadastrado. Crie o primeiro acima para poder mapear as perguntas dos formulários.</p></div>}
-    </div>}
-
-    {workspaceId && tab === "pages" && <div className="panel settings-card">
+    {workspaceId && <div className="panel settings-card">
       <div className="share-list-header">
         <Facebook size={18} />
         <div><h3>Páginas conectadas</h3><p>{pages.length} páginas armazenadas · selecione uma para ver formulários e mapeamentos.</p></div>
