@@ -529,6 +529,14 @@
   .lead-name:hover strong { color: #67e8f9; text-decoration: underline; }
   .lead-name small, .shared-panel td small { display: block; color: #71829c; font-size: 10px; margin-top: 3px; }
   .lead-details { margin-top: 8px; padding: 8px 10px; border-left: 2px solid #5c65b8; background: rgba(14,24,42,.72); color: #aebbd0; font-size: 10px; }
+  .lead-conversion-list { display: grid; gap: 10px; margin: 8px 0 0; padding-left: 16px; }
+  .lead-conversion-list li { color: #aebbd0; }
+  .lead-conversion-head { margin: 0 0 6px; color: #cbd5e1; font-size: 10px; }
+  .lead-conversion-head b { color: #dbeafe; }
+  .lead-conversion-answers { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid #20304a; border-radius: 7px; background: rgba(9,16,29,.6); }
+  .mapping-answer { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; font-size: 10px; }
+  .mapping-answer span { color: #71829c; font: 10px monospace; }
+  .mapping-answer strong { color: #dbe5f2; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
   .custom-field-list, .mapping-stack { display: grid; gap: 10px; margin-top: 15px; }
   .mapping-row { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(180px,.8fr); align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #20304a; }
   .mapping-row strong, .mapping-row small { display: block; }

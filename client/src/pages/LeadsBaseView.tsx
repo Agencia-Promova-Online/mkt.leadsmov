@@ -20,12 +20,23 @@ type ConversionRow = {
   form_id: string | null;
   page_id: string | null;
   ad_name: string | null;
+  adset_name: string | null;
   campaign_name: string | null;
   source: string;
+  mapped_data: Record<string, unknown> | null;
+  converted_at: string | null;
   created_at: string;
 };
 
 const PAGE_SIZE = 25;
+
+/** Converte um valor de resposta do formulário em texto legível. */
+function formatAnswer(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (Array.isArray(value)) return value.map(item => formatAnswer(item)).join(", ");
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
 
 export default function LeadsBaseView() {
   const { isAuthenticated, loading: authLoading } = useAuth();
@@ -36,33 +47,41 @@ export default function LeadsBaseView() {
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [leadTotal, setLeadTotal] = useState(0);
   const [conversions, setConversions] = useState<ConversionRow[]>([]);
+  const [pageNames, setPageNames] = useState<Record<string, string>>({});
+  const [formNames, setFormNames] = useState<Record<string, string>>({});
   const [leadsLoading, setLeadsLoading] = useState(false);
 
   const loadLeads = useCallback(async (ws: string, page: number) => {
     setLeadsLoading(true);
     const from = (page - 1) * PAGE_SIZE;
     const to = from + PAGE_SIZE - 1;
-    const { data, error, count } = await supabase
-      .from("leads")
-      .select("id,name,email,phone,conversions_count,created_at", { count: "exact" })
-      .eq("workspace_id", ws)
-      .order("created_at", { ascending: false })
-      .range(from, to);
-    if (error) {
-      toast.error("Falha ao carregar leads", { description: error.message });
+    const [leadResult, pageResult, formResult] = await Promise.all([
+      supabase
+        .from("leads")
+        .select("id,name,email,phone,conversions_count,created_at", { count: "exact" })
+        .eq("workspace_id", ws)
+        .order("created_at", { ascending: false })
+        .range(from, to),
+      supabase.from("pages").select("page_id,name").eq("workspace_id", ws),
+      supabase.from("forms").select("form_id,name").eq("workspace_id", ws),
+    ]);
+    if (leadResult.error) {
+      toast.error("Falha ao carregar leads", { description: leadResult.error.message });
       setLeadsLoading(false);
       return;
     }
-    const rows = (data ?? []) as LeadRow[];
+    const rows = (leadResult.data ?? []) as LeadRow[];
     setLeads(rows);
-    setLeadTotal(count ?? 0);
+    setLeadTotal(leadResult.count ?? 0);
+    setPageNames(Object.fromEntries((pageResult.data ?? []).map(row => [row.page_id, row.name ?? row.page_id])));
+    setFormNames(Object.fromEntries((formResult.data ?? []).map(row => [row.form_id, row.name ?? row.form_id])));
     const ids = rows.map(row => row.id);
     if (ids.length) {
       const { data: convData } = await supabase
         .from("conversions")
-        .select("id,lead_id,form_id,page_id,ad_name,campaign_name,source,created_at")
+        .select("id,lead_id,form_id,page_id,ad_name,adset_name,campaign_name,source,mapped_data,converted_at,created_at")
         .in("lead_id", ids)
-        .order("created_at", { ascending: false });
+        .order("converted_at", { ascending: false });
       setConversions((convData ?? []) as ConversionRow[]);
     } else {
       setConversions([]);
@@ -154,14 +173,25 @@ export default function LeadsBaseView() {
                     </button>
                   </td>
                   <td>{lead.conversions_count}</td>
-                  <td>{last ? new Date(last.created_at).toLocaleString("pt-BR") : "—"}<small>{last?.campaign_name ?? last?.form_id ?? ""}</small></td>
+                  <td>{last ? new Date(last.converted_at ?? last.created_at).toLocaleString("pt-BR") : "—"}<small>{last?.campaign_name ?? (last?.form_id ? formNames[last.form_id] ?? last.form_id : "")}</small></td>
                   <td>
                     <button className="button-secondary small" onClick={() => setExpandedLeadId(expanded ? null : lead.id)}>{expanded ? "Ocultar" : "Ver histórico"}</button>
                     {expanded && <div className="lead-details">
                       <p><b>Recebido:</b> {new Date(lead.created_at).toLocaleString("pt-BR")}</p>
-                      {leadConversions.length ? <><h4>Histórico de conversões</h4><ol>{leadConversions.map(conversion => <li key={conversion.id}>
-                        <b>{conversion.campaign_name ?? conversion.ad_name ?? "Conversão"}</b> — {conversion.form_id ?? "formulário não informado"} · {conversion.source} · {new Date(conversion.created_at).toLocaleString("pt-BR")}
-                      </li>)}</ol></> : <p>Nenhuma conversão registrada.</p>}
+                      {leadConversions.length ? <><h4>Histórico de conversões</h4><ol className="lead-conversion-list">{leadConversions.map(conversion => {
+                        const when = conversion.converted_at ?? conversion.created_at;
+                        const pageName = conversion.page_id ? pageNames[conversion.page_id] ?? conversion.page_id : null;
+                        const formName = conversion.form_id ? formNames[conversion.form_id] ?? conversion.form_id : null;
+                        const answers = Object.entries(conversion.mapped_data ?? {});
+                        return <li key={conversion.id}>
+                          <p className="lead-conversion-head">
+                            <b>{formName ?? "Formulário não informado"}</b>
+                            {pageName ? <> · Página {pageName}</> : null}
+                            {" · "}{new Date(when).toLocaleString("pt-BR")}
+                          </p>
+                          {answers.length ? <div className="lead-conversion-answers">{answers.map(([key, value]) => <div className="mapping-answer" key={key}><span>{key}</span><strong>{formatAnswer(value)}</strong></div>)}</div> : <p className="settings-help">Sem respostas gravadas.</p>}
+                        </li>;
+                      })}</ol></> : <p>Nenhuma conversão registrada.</p>}
                     </div>}
                   </td>
                 </tr>;

@@ -2,7 +2,7 @@
 // Junta TODAS as fontes (nunca só me/accounts), grava todos os ativos no banco,
 // busca o token de cada página sem token, sincroniza os formulários e registra a
 // rodada em meta_sync_runs.
-import { requireEnv } from "../_shared/env.ts";
+import { META_GRAPH_VERSION, requireEnv } from "../_shared/env.ts";
 import { json, preflight } from "../_shared/cors.ts";
 import { adminClient, userClient } from "../_shared/supabase.ts";
 import { readSecret, storeSecret } from "../_shared/secrets.ts";
@@ -255,6 +255,47 @@ Deno.serve(async (req) => {
       .update({ discovery_status: "absent", active: false, subscribed: false, subscribed_fields: [], updated_at: nowIso })
       .eq("workspace_id", workspaceId)
       .eq("user_removed", true);
+
+    // ---- Ativação padrão: captura ativa em todas as páginas conectadas ----
+    // Inscreve cada página no webhook do app (campo leadgen) para já receber
+    // leads, mesmo antes de qualquer mapeamento. Páginas removidas pelo usuário
+    // ficam de fora. Uma falha não interrompe a sincronização.
+    const { data: removedRows } = await admin
+      .from("pages").select("page_id").eq("workspace_id", workspaceId).eq("user_removed", true);
+    const removedPageIds = new Set((removedRows ?? []).map((row) => row.page_id));
+    const pagesToActivate = [...pages.values()].filter((p) => p.access_token && !removedPageIds.has(p.page_id));
+    let activated = 0;
+    for (let i = 0; i < pagesToActivate.length; i += 5) {
+      const batch = pagesToActivate.slice(i, i + 5);
+      await Promise.all(batch.map(async (p) => {
+        const now = new Date().toISOString();
+        try {
+          const res = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${p.page_id}/subscribed_apps`, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ subscribed_fields: "leadgen", access_token: p.access_token! }),
+          });
+          const result = await res.json().catch(() => ({}));
+          const ok = res.ok && result?.success !== false;
+          await admin.from("pages").update({
+            subscribed: ok,
+            subscribed_fields: ok ? ["leadgen"] : [],
+            active: ok,
+            last_error: ok ? null : (result?.error?.message ?? `HTTP ${res.status}`),
+            updated_at: now,
+          }).eq("workspace_id", workspaceId).eq("page_id", p.page_id);
+          if (ok) activated++;
+        } catch (err) {
+          await admin.from("pages").update({
+            subscribed: false,
+            active: false,
+            last_error: err instanceof Error ? err.message : String(err),
+            updated_at: now,
+          }).eq("workspace_id", workspaceId).eq("page_id", p.page_id);
+        }
+      }));
+    }
+    counts.pages_activated = activated;
 
     // ---- Etapa 9: formulários das páginas com token ----
     let formsCount = 0;

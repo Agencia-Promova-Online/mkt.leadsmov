@@ -134,7 +134,7 @@ export default function MetaLeadsView() {
       const result = await invokeFunction<{ counts?: Record<string, number>; warnings?: string[] }>("meta-sync", { workspace_id: workspaceId });
       const counts = result.counts ?? {};
       toast.success("Descoberta concluída", {
-        description: `${counts.pages_found ?? 0} páginas · ${counts.forms_synced ?? 0} formulários · ${counts.pages_without_token ?? 0} sem token`,
+        description: `${counts.pages_found ?? 0} páginas · ${counts.pages_activated ?? 0} com captura ativa · ${counts.forms_synced ?? 0} formulários`,
       });
       await loadStructure(workspaceId);
     } catch (error) {

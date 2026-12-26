@@ -1,6 +1,7 @@
 // Payload de saída dos webhooks e envio HTTP.
-// O payload inclui os dados do lead, a conversão que disparou, os campos já
-// mapeados e o histórico de todas as conversões do lead.
+// O payload inclui os dados do lead, a conversão que disparou o envio, a
+// primeira e a última conversão (cada uma com nome da página, nome do
+// formulário, data/hora e as respostas do formulário) e os campos já mapeados.
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 // Tempo máximo de espera pela resposta do destino.
@@ -23,6 +24,8 @@ type ConversionRow = {
   page_id: string | null;
   ad_id: string | null;
   ad_name: string | null;
+  adset_id: string | null;
+  adset_name: string | null;
   campaign_id: string | null;
   campaign_name: string | null;
   platform: string | null;
@@ -32,6 +35,28 @@ type ConversionRow = {
   mapped_data: Record<string, unknown> | null;
   converted_at: string | null;
   created_at: string;
+};
+
+// Conversão enriquecida com nomes (página/formulário) e data/hora.
+type ConversionPayload = {
+  id: string;
+  leadgen_id: string;
+  page_id: string | null;
+  page_name: string | null;
+  form_id: string | null;
+  form_name: string | null;
+  ad_id: string | null;
+  ad_name: string | null;
+  adset_id: string | null;
+  adset_name: string | null;
+  campaign_id: string | null;
+  campaign_name: string | null;
+  platform: string | null;
+  source: string;
+  is_organic: boolean;
+  is_test: boolean;
+  converted_at: string;
+  mapped_data: Record<string, unknown>;
 };
 
 /**
@@ -55,16 +80,55 @@ export async function buildLeadPayload(
 
   const { data: conversions } = await admin
     .from("conversions")
-    .select("id,leadgen_id,form_id,page_id,ad_id,ad_name,campaign_id,campaign_name,platform,source,is_organic,is_test,mapped_data,converted_at,created_at")
+    .select("id,leadgen_id,form_id,page_id,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,platform,source,is_organic,is_test,mapped_data,converted_at,created_at")
     .eq("workspace_id", workspaceId)
     .eq("lead_id", leadId)
     .order("converted_at", { ascending: true });
 
-  const history = (conversions ?? []) as ConversionRow[];
+  const rows = (conversions ?? []) as ConversionRow[];
+
+  // Resolve os nomes de página e formulário para cada conversão.
+  const pageIds = [...new Set(rows.map((r) => r.page_id).filter((v): v is string => Boolean(v)))];
+  const formIds = [...new Set(rows.map((r) => r.form_id).filter((v): v is string => Boolean(v)))];
+  const pageNames = new Map<string, string>();
+  const formNames = new Map<string, string>();
+  if (pageIds.length > 0) {
+    const { data } = await admin.from("pages").select("page_id,name").eq("workspace_id", workspaceId).in("page_id", pageIds);
+    for (const page of data ?? []) if (page.name) pageNames.set(page.page_id, page.name);
+  }
+  if (formIds.length > 0) {
+    const { data } = await admin.from("forms").select("form_id,name").eq("workspace_id", workspaceId).in("form_id", formIds);
+    for (const form of data ?? []) if (form.name) formNames.set(form.form_id, form.name);
+  }
+
+  const enrich = (row: ConversionRow): ConversionPayload => ({
+    id: row.id,
+    leadgen_id: row.leadgen_id,
+    page_id: row.page_id,
+    page_name: row.page_id ? pageNames.get(row.page_id) ?? null : null,
+    form_id: row.form_id,
+    form_name: row.form_id ? formNames.get(row.form_id) ?? null : null,
+    ad_id: row.ad_id,
+    ad_name: row.ad_name,
+    adset_id: row.adset_id,
+    adset_name: row.adset_name,
+    campaign_id: row.campaign_id,
+    campaign_name: row.campaign_name,
+    platform: row.platform,
+    source: row.source,
+    is_organic: row.is_organic,
+    is_test: row.is_test,
+    converted_at: row.converted_at ?? row.created_at,
+    mapped_data: row.mapped_data ?? {},
+  });
+
+  // Ordenadas por data/hora (asc): a primeira é history[0] e a última é o fim.
+  const history = rows.map(enrich);
+  const firstConversion = history[0] ?? null;
+  const lastConversion = history[history.length - 1] ?? null;
   const trigger =
     (triggerConversionId ? history.find((row) => row.id === triggerConversionId) : undefined) ??
-    history[history.length - 1] ??
-    null;
+    lastConversion;
 
   return {
     event: "lead.conversion",
@@ -80,23 +144,9 @@ export async function buildLeadPayload(
       updated_at: lead.updated_at,
     },
     conversion: trigger,
+    first_conversion: firstConversion,
+    last_conversion: lastConversion,
     mapped_data: trigger?.mapped_data ?? {},
-    history: history.map((row) => ({
-      id: row.id,
-      leadgen_id: row.leadgen_id,
-      form_id: row.form_id,
-      page_id: row.page_id,
-      ad_id: row.ad_id,
-      ad_name: row.ad_name,
-      campaign_id: row.campaign_id,
-      campaign_name: row.campaign_name,
-      platform: row.platform,
-      source: row.source,
-      is_organic: row.is_organic,
-      is_test: row.is_test,
-      mapped_data: row.mapped_data ?? {},
-      converted_at: row.converted_at ?? row.created_at,
-    })),
   };
 }
 
