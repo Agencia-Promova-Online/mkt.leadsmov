@@ -449,7 +449,7 @@ export default function Home() {
 
   return <div className="app-shell">
     <aside className={`app-sidebar ${mobileMenu ? "mobile-open" : ""}`}>
-      <div className="brand-lockup"><div className="brand-mark"><Zap size={18} fill="currentColor" /></div><div><p className="brand-name">command<span>center</span></p><p className="brand-subtitle">META ADS INTELLIGENCE</p></div><button className="mobile-close" onClick={() => setMobileMenu(false)}><X size={18} /></button></div>
+      <div className="brand-lockup"><div className="brand-mark"><Zap size={18} fill="currentColor" /></div><div className="brand-text"><p className="brand-name">command<span>center</span></p><p className="brand-subtitle">META ADS INTELLIGENCE</p></div><button className="mobile-close" onClick={() => setMobileMenu(false)}><X size={18} /></button></div>
       <div className="sidebar-rule" />
       <p className="nav-label">Workspace</p>
       <nav className="nav-stack">
