@@ -74,6 +74,7 @@ export default function MetaLeadsView() {
         .from("pages")
         .select("id,page_id,name,token_status,subscribed,active,last_error,discovery_status,updated_at")
         .eq("workspace_id", ws)
+        .eq("discovery_status", "present")
         .order("name", { ascending: true }),
       supabase
         .from("forms")
