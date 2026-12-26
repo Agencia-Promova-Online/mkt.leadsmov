@@ -116,6 +116,17 @@
   .icon-button, .mobile-menu, .mobile-close { border: 1px solid #1d2a42; width: 33px; height: 33px; display: grid; place-items: center; border-radius: 9px; color: #91a0b7; background: #0e1626; transition: .18s; }
   .icon-button:hover { color: #fff; border-color: #405477; }
   .avatar { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 50%; background: linear-gradient(135deg, #3b315f, #1b4f61); color: #d9d1ff; font-size: 10px; font-weight: 700; border: 1px solid #4e4a75; }
+  .user-menu { position: relative; display: flex; align-items: center; }
+  .user-menu .avatar { cursor: pointer; }
+  .user-menu-panel { position: absolute; right: 0; top: 100%; padding-top: 8px; opacity: 0; visibility: hidden; transform: translateY(-6px); transition: opacity .18s, transform .18s, visibility .18s; z-index: 40; }
+  .user-menu:hover .user-menu-panel, .user-menu:focus-within .user-menu-panel { opacity: 1; visibility: visible; transform: translateY(0); }
+  .user-menu-card { min-width: 220px; background: #0e1626; border: 1px solid #1d2a42; border-radius: 12px; padding: 12px; box-shadow: 0 18px 40px rgba(0, 0, 0, .5); }
+  .user-menu-name { font-size: 12px; font-weight: 600; color: #e6edf8; }
+  .user-menu-email { font-size: 11px; color: #7f8ea8; margin: 2px 0 10px; word-break: break-all; }
+  .user-menu-logout { width: 100%; display: flex; align-items: center; gap: 8px; border: 1px solid #2a3a58; background: #131c2e; color: #dbe4f1; padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 600; cursor: pointer; transition: .18s; }
+  .user-menu-logout:hover { background: #1b2740; border-color: #405477; color: #fff; }
+  .user-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 640px) { .user-form-grid { grid-template-columns: 1fr; } }
   .mobile-menu, .mobile-close { display: none; }
   .content-wrap { max-width: 1540px; padding: 39px 38px 24px; margin: 0 auto; }
   .hero-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 30px; margin-bottom: 32px; }

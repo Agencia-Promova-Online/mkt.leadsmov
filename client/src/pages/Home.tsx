@@ -7,7 +7,9 @@ import MetaLeadsView from "./MetaLeadsView";
 import LeadsBaseView from "./LeadsBaseView";
 import CustomFieldsView from "./CustomFieldsView";
 import WebhooksView from "./WebhooksView";
+import UsersView from "./UsersView";
 import AccountSearchSelect from "@/components/AccountSearchSelect";
+import { useAuth } from "@/_core/hooks/useAuth";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -26,6 +28,7 @@ import {
   Gauge,
   Layers3,
   Link2,
+  LogOut,
   Menu,
   MessageCircle,
   MousePointer2,
@@ -36,6 +39,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Target,
+  UserCog,
   WalletCards,
   Users,
   Webhook,
@@ -59,7 +63,7 @@ import {
 } from "recharts";
 import { toast } from "sonner";
 
-type View = "overview" | "ads" | "recommendations" | "sharing" | "settings" | "leads" | "leads-base" | "leads-fields" | "webhooks";
+type View = "overview" | "ads" | "recommendations" | "sharing" | "settings" | "leads" | "leads-base" | "leads-fields" | "webhooks" | "users";
 type Period = "last_7d" | "last_30d" | "last_90d" | "this_month" | "custom";
 type DateRange = { since: string; until: string };
 
@@ -217,6 +221,7 @@ function EmptyState({ account, onSync }: { account: Account; onSync: () => void 
 }
 
 export default function Home() {
+  const { user, logout } = useAuth();
   const [activeView, setActiveView] = useState<View>("overview");
   const [selectedAccountId, setSelectedAccountId] = useState(accounts[0].id);
   const [period, setPeriod] = useState<Period>("last_30d");
@@ -428,6 +433,20 @@ export default function Home() {
     toast.success("Relatório pronto para salvar em PDF.");
   }
 
+  // Iniciais exibidas no avatar do topbar (nome ou e-mail).
+  const userInitials = (() => {
+    const source = (user?.name ?? user?.email ?? "").trim();
+    if (!source) return "?";
+    const parts = source.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return source.slice(0, 2).toUpperCase();
+  })();
+
+  async function handleLogout() {
+    await logout();
+    window.location.href = "/login";
+  }
+
   return <div className="app-shell">
     <aside className={`app-sidebar ${mobileMenu ? "mobile-open" : ""}`}>
       <div className="brand-lockup"><div className="brand-mark"><Zap size={18} fill="currentColor" /></div><div><p className="brand-name">command<span>center</span></p><p className="brand-subtitle">META ADS INTELLIGENCE</p></div><button className="mobile-close" onClick={() => setMobileMenu(false)}><X size={18} /></button></div>
@@ -444,19 +463,19 @@ export default function Home() {
         <button className={`nav-item ${activeView === "sharing" ? "active" : ""}`} onClick={() => { setActiveView("sharing"); setMobileMenu(false); }}><Link2 size={17} /><span>Links de clientes</span></button>
       </nav>
       <p className="nav-label mt-8">Acesso rápido</p>
-      <nav className="nav-stack"><button className="nav-item" onClick={downloadPdf}><Download size={17} /><span>Baixar PDF</span></button><button className={`nav-item ${activeView === "settings" ? "active" : ""}`} onClick={() => { setActiveView("settings"); setMobileMenu(false); }}><SlidersHorizontal size={17} /><span>Configurações</span></button></nav>
+      <nav className="nav-stack"><button className="nav-item" onClick={downloadPdf}><Download size={17} /><span>Baixar PDF</span></button><button className={`nav-item ${activeView === "users" ? "active" : ""}`} onClick={() => { setActiveView("users"); setMobileMenu(false); }}><UserCog size={17} /><span>Usuários</span></button><button className={`nav-item ${activeView === "settings" ? "active" : ""}`} onClick={() => { setActiveView("settings"); setMobileMenu(false); }}><SlidersHorizontal size={17} /><span>Configurações</span></button></nav>
       <div className="sidebar-footer"><div className="connection-status"><span className="pulse-dot" /><div><p className="text-xs font-semibold text-white">Meta Ads conectado</p><p className="text-[11px] text-slate-500">{availableAccounts.length} contas disponíveis</p></div></div><p className="text-[10px] uppercase tracking-[0.16em] text-slate-600">v1.0 · BR workspace</p></div>
     </aside>
 
     <main className="main-content">
-      <header className="topbar"><button className="mobile-menu" onClick={() => setMobileMenu(true)}><Menu size={20} /></button><div className="topbar-context"><span className="context-kicker">Workspace / Performance</span><span className="context-separator">/</span><span>{activeView === "overview" ? "Visão geral" : activeView === "ads" ? "Anúncios" : activeView === "recommendations" ? "Recomendações" : activeView === "sharing" ? "Links de clientes" : activeView === "leads" ? "Leads Ads" : activeView === "leads-base" ? "Base de leads" : activeView === "leads-fields" ? "Campos personalizados" : activeView === "webhooks" ? "Webhook" : "Configurações"}</span></div><div className="topbar-actions"><span className="live-indicator"><span className="pulse-dot" /> {statusQuery.data?.state === "live" ? "Meta API conectada" : statusQuery.data?.state === "error" ? "Erro de conexão" : "Snapshot local"}</span><button className="icon-button" onClick={syncData} aria-label="Atualizar dashboard"><RefreshCw size={16} /></button><div className="avatar">GC</div></div></header>
+      <header className="topbar"><button className="mobile-menu" onClick={() => setMobileMenu(true)}><Menu size={20} /></button><div className="topbar-context"><span className="context-kicker">Workspace / Performance</span><span className="context-separator">/</span><span>{activeView === "overview" ? "Visão geral" : activeView === "ads" ? "Anúncios" : activeView === "recommendations" ? "Recomendações" : activeView === "sharing" ? "Links de clientes" : activeView === "leads" ? "Leads Ads" : activeView === "leads-base" ? "Base de leads" : activeView === "leads-fields" ? "Campos personalizados" : activeView === "webhooks" ? "Webhook" : activeView === "users" ? "Usuários" : "Configurações"}</span></div><div className="topbar-actions"><span className="live-indicator"><span className="pulse-dot" /> {statusQuery.data?.state === "live" ? "Meta API conectada" : statusQuery.data?.state === "error" ? "Erro de conexão" : "Snapshot local"}</span><button className="icon-button" onClick={syncData} aria-label="Atualizar dashboard"><RefreshCw size={16} /></button><div className="user-menu"><button className="avatar" aria-label="Conta">{userInitials}</button><div className="user-menu-panel"><div className="user-menu-card"><p className="user-menu-name">{user?.name ?? "Usuário"}</p><p className="user-menu-email">{user?.email ?? "sessão ativa"}</p><button className="user-menu-logout" onClick={handleLogout}><LogOut size={15} /> Sair</button></div></div></div></div></header>
       <div className="content-wrap">
         <section className="hero-row"><div><p className="hero-kicker"><span className="spark-line" /> LIVE PERFORMANCE BOARD</p><h1>O que está <span>movendo</span> resultado?</h1><p className="hero-description">Uma leitura objetiva da operação de mídia para decidir onde proteger, testar e escalar orçamento.</p></div><div className="hero-signal"><div className="signal-ring"><Gauge size={21} /></div><div><p className="eyebrow">Eficiência atual</p><p className="signal-value">{percent.format(blendedCtr)}%</p><p className="signal-caption">CTR (all) · janela selecionada</p></div></div></section>
 
-        {activeView !== "settings" && activeView !== "sharing" && activeView !== "leads" && activeView !== "leads-base" && activeView !== "leads-fields" && activeView !== "webhooks" && <section className="control-bar"><div className="control-group grow"><label>Conta de anúncios</label><AccountSearchSelect accounts={accountOptions} value={selectedAccountId} onChange={setSelectedAccountId} /></div><div className="control-group"><label>Período</label><div className="select-wrap period-select"><CalendarDays size={15} /><select value={period} onChange={event => changePeriod(event.target.value as Period)}><option value="last_7d">Últimos 7 dias</option><option value="last_30d">Últimos 30 dias</option><option value="last_90d">Últimos 90 dias</option><option value="this_month">Este mês</option><option value="custom">Personalizado</option></select><ChevronDown size={15} /></div></div><button className="button-secondary logo-upload"><Sparkles size={15} /> {clientLogo ? "Logomarca adicionada" : "Adicionar logo"}<input type="file" accept="image/png,image/jpeg,image/svg+xml" onChange={handleLogoUpload} /></button><button className="button-primary control-export" onClick={downloadReport}><Download size={15} /> CSV</button><button className="button-secondary" onClick={downloadPdf}><Download size={15} /> PDF</button></section>}
+        {activeView !== "settings" && activeView !== "sharing" && activeView !== "leads" && activeView !== "leads-base" && activeView !== "leads-fields" && activeView !== "webhooks" && activeView !== "users" && <section className="control-bar"><div className="control-group grow"><label>Conta de anúncios</label><AccountSearchSelect accounts={accountOptions} value={selectedAccountId} onChange={setSelectedAccountId} /></div><div className="control-group"><label>Período</label><div className="select-wrap period-select"><CalendarDays size={15} /><select value={period} onChange={event => changePeriod(event.target.value as Period)}><option value="last_7d">Últimos 7 dias</option><option value="last_30d">Últimos 30 dias</option><option value="last_90d">Últimos 90 dias</option><option value="this_month">Este mês</option><option value="custom">Personalizado</option></select><ChevronDown size={15} /></div></div><button className="button-secondary logo-upload"><Sparkles size={15} /> {clientLogo ? "Logomarca adicionada" : "Adicionar logo"}<input type="file" accept="image/png,image/jpeg,image/svg+xml" onChange={handleLogoUpload} /></button><button className="button-primary control-export" onClick={downloadReport}><Download size={15} /> CSV</button><button className="button-secondary" onClick={downloadPdf}><Download size={15} /> PDF</button></section>}
 
-        {activeView !== "settings" && activeView !== "sharing" && activeView !== "leads" && activeView !== "leads-base" && activeView !== "leads-fields" && activeView !== "webhooks" && period === "custom" && <section className="custom-period-panel"><div><p className="section-eyebrow">Intervalo sob medida</p><h3>Qual janela você quer analisar?</h3></div><div className="custom-period-fields"><label>Data inicial<input type="date" value={customSince} onChange={event => setCustomSince(event.target.value)} /></label><span>até</span><label>Data final<input type="date" value={customUntil} onChange={event => setCustomUntil(event.target.value)} /></label><button className="button-primary" disabled={!customSince || !customUntil || customSince > customUntil} onClick={applyCustomPeriod}><CheckCircle2 size={15} /> Aplicar</button></div></section>}
-        {activeView === "settings" ? <MetaSettingsView /> : activeView === "leads" ? <MetaLeadsView /> : activeView === "leads-base" ? <LeadsBaseView /> : activeView === "leads-fields" ? <CustomFieldsView /> : activeView === "webhooks" ? <WebhooksView /> : activeView === "sharing" ? <ShareLinksView /> : customPending ? <CustomPeriodEmpty since={customSince} until={customUntil} onApply={applyCustomPeriod} /> : !hasData ? <EmptyState account={selectedAccount} onSync={syncData} /> : <>
+        {activeView !== "settings" && activeView !== "sharing" && activeView !== "leads" && activeView !== "leads-base" && activeView !== "leads-fields" && activeView !== "webhooks" && activeView !== "users" && period === "custom" && <section className="custom-period-panel"><div><p className="section-eyebrow">Intervalo sob medida</p><h3>Qual janela você quer analisar?</h3></div><div className="custom-period-fields"><label>Data inicial<input type="date" value={customSince} onChange={event => setCustomSince(event.target.value)} /></label><span>até</span><label>Data final<input type="date" value={customUntil} onChange={event => setCustomUntil(event.target.value)} /></label><button className="button-primary" disabled={!customSince || !customUntil || customSince > customUntil} onClick={applyCustomPeriod}><CheckCircle2 size={15} /> Aplicar</button></div></section>}
+        {activeView === "settings" ? <MetaSettingsView /> : activeView === "leads" ? <MetaLeadsView /> : activeView === "leads-base" ? <LeadsBaseView /> : activeView === "leads-fields" ? <CustomFieldsView /> : activeView === "webhooks" ? <WebhooksView /> : activeView === "users" ? <UsersView /> : activeView === "sharing" ? <ShareLinksView /> : customPending ? <CustomPeriodEmpty since={customSince} until={customUntil} onApply={applyCustomPeriod} /> : !hasData ? <EmptyState account={selectedAccount} onSync={syncData} /> : <>
           {activeView === "overview" && <>
             <div className="data-note"><div className="flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-400" /><span>{snapshot?.source === "meta_graph_api" ? "Dados atualizados via Meta Graph API" : "Dados exibidos via snapshot local"}</span></div><span>{statusQuery.data?.lastSyncedAt ? `Última sincronização · ${new Date(statusQuery.data.lastSyncedAt).toLocaleString("pt-BR")}` : "Aguardando primeira sincronização"}{statusQuery.data?.lastWebhookAt ? ` · Webhook ${new Date(statusQuery.data.lastWebhookAt).toLocaleString("pt-BR")}` : ""}</span></div>
             <section className="metric-grid"><MetricCard label="Amount spent" value={money.format(totalAmountSpent)} detail="BRL · conta selecionada" icon={WalletCards} accent="violet" trend="up" /><MetricCard label="Impressions" value={integer.format(totalImpressions)} detail="janela de análise" icon={Eye} accent="cyan" trend="up" /><MetricCard label="Clicks (all)" value={integer.format(totalAllClicks)} detail="ações atribuídas aos anúncios" icon={MousePointer2} accent="amber" trend="up" /><MetricCard label="CTR (all)" value={`${percent.format(blendedCtr)}%`} detail="taxa combinada da conta" icon={Target} accent="emerald" trend="down" /><MetricCard label="Resultados" value={metricText(totalFormLeads, integer.format)} detail="Conversões de formulário" icon={CheckCircle2} accent="violet" /><MetricCard label="Conversas iniciadas" value={metricText(totalConversations, integer.format)} detail="conversas atribuídas" icon={MessageCircle} accent="cyan" /><div className="metric-card amber cost-metric-card"><div className="flex items-start justify-between gap-3"><div className="metric-icon"><WalletCards size={18} strokeWidth={1.8} /></div><div className="cost-mode-switch" role="group" aria-label="Base do cálculo de custo"><button type="button" className={costMetricMode === "results" ? "active" : ""} aria-pressed={costMetricMode === "results"} onClick={() => setCostMetricMode("results")}>Resultados</button><button type="button" className={costMetricMode === "conversations" ? "active" : ""} aria-pressed={costMetricMode === "conversations"} onClick={() => setCostMetricMode("conversations")}>Conversas</button></div></div><p className="eyebrow mt-5">Custo por Resultado</p><p className="metric-value">{metricText(selectedCostValue, money.format)}</p><p className="metric-detail">{selectedCostDetail} · {selectedCostLabel}</p></div></section>

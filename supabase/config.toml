@@ -70,3 +70,7 @@ verify_jwt = true
 # Token Meta Graph global (área de gestor).
 [functions.meta-settings]
 verify_jwt = true
+
+# Gestão de acesso ao painel (listar/criar/excluir usuários).
+[functions.manage-users]
+verify_jwt = true
