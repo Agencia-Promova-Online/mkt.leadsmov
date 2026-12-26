@@ -248,6 +248,14 @@ Deno.serve(async (req) => {
     if (seenPageIds.length > 0) absentQuery = absentQuery.not("page_id", "in", `(${seenPageIds.join(",")})`);
     await absentQuery;
 
+    // Páginas removidas pelo usuário permanecem ocultas e 'absent', mesmo que
+    // ainda apareçam na descoberta (o acesso na Meta segue concedido até o
+    // usuário revogá-lo). Isso impede que a rodada as reative como 'present'.
+    await admin.from("pages")
+      .update({ discovery_status: "absent", active: false, subscribed: false, subscribed_fields: [], updated_at: nowIso })
+      .eq("workspace_id", workspaceId)
+      .eq("user_removed", true);
+
     // ---- Etapa 9: formulários das páginas com token ----
     let formsCount = 0;
     const pagesWithToken = [...pages.values()].filter((p) => p.access_token);

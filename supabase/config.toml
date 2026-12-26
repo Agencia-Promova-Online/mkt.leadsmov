@@ -36,6 +36,10 @@ verify_jwt = true
 [functions.meta-page-configure]
 verify_jwt = true
 
+# Remove uma Página conectada (desinscreve na Meta e oculta no sistema).
+[functions.meta-page-remove]
+verify_jwt = true
+
 # Webhook do app Meta: assinatura validada por HMAC, não por JWT.
 [functions.meta-webhook]
 verify_jwt = false

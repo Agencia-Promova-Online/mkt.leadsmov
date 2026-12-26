@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Facebook, Loader2, RefreshCw, Settings2, Users } from "lucide-react";
+import { CheckCircle2, Facebook, Loader2, RefreshCw, Settings2, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -177,6 +177,32 @@ export default function MetaLeadsView() {
     [workspaceId, loadStructure]
   );
 
+  const removePage = useCallback(
+    async (page: PageRow) => {
+      if (!workspaceId) return;
+      const label = page.name ?? page.page_id;
+      const confirmed = window.confirm(
+        `Remover a página "${label}"?\n\nA página será desinscrita do webhook da Meta e ocultada do sistema. Os leads já capturados não são apagados.`
+      );
+      if (!confirmed) return;
+      setBusy(`remove:${page.id}`);
+      try {
+        await invokeFunction("meta-page-remove", { workspace_id: workspaceId, page_id: page.page_id });
+        toast.success("Página removida", { description: label });
+        if (selectedPageId === page.id) {
+          setSelectedPageId(null);
+          setSelectedFormId(null);
+        }
+        await loadStructure(workspaceId);
+      } catch (error) {
+        toast.error("Não foi possível remover a página", { description: error instanceof Error ? error.message : String(error) });
+      } finally {
+        setBusy(null);
+      }
+    },
+    [workspaceId, loadStructure, selectedPageId]
+  );
+
   const saveMapping = useCallback(
     async (formId: string, metaFieldKey: string, targetField: string) => {
       if (!workspaceId) return;
@@ -264,6 +290,16 @@ export default function MetaLeadsView() {
             {page.subscribed && page.active
               ? <button className="button-danger small" disabled={busy === `page:${page.id}`} onClick={() => configurePage(page, false)}>Desativar captura</button>
               : <button className="button-primary small" disabled={busy === `page:${page.id}` || page.token_status !== "ok"} onClick={() => configurePage(page, true)}><CheckCircle2 size={14} /> Ativar captura</button>}
+            <button
+              className="button-danger small"
+              style={{ marginLeft: "auto" }}
+              title="Remover página"
+              aria-label="Remover página"
+              disabled={busy === `remove:${page.id}`}
+              onClick={() => void removePage(page)}
+            >
+              {busy === `remove:${page.id}` ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+            </button>
           </div>
         </article>)}
       </div> : <div className="share-empty"><Facebook size={24} /><p>Nenhuma Página armazenada. Use “Conectar Página” e escolha os ativos no diálogo da Meta.</p><button className="button-primary" onClick={connectPage} disabled={busy === "oauth"}>Conectar Página</button></div>}
