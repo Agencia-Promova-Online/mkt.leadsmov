@@ -7,6 +7,7 @@ import { Redirect, Route, Switch, useLocation } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
+import LeadHistoryView from "./pages/LeadHistoryView";
 import Login from "./pages/Login";
 import SharedView from "./pages/SharedView";
 
@@ -15,6 +16,7 @@ function Router() {
     <Switch>
       <Route path="/login" component={Login} />
       <Route path="/share/:token" component={SharedView} />
+      <Route path="/lead/:id" component={LeadHistoryView} />
       <Route path="/" component={Home} />
       <Route path="/404" component={NotFound} />
       <Route component={NotFound} />

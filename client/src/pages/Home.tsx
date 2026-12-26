@@ -256,6 +256,8 @@ export default function Home() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("meta_oauth")) setActiveView("leads");
+    // Retorno da página independente de histórico do lead: reabre a Base de leads.
+    if (params.get("view") === "leads-base") setActiveView("leads-base");
   }, []);
   useEffect(() => { if (accountQuery.data?.length && selectedAccountId !== ALL_ACCOUNTS_ID && !accountQuery.data.some(account => account.id === selectedAccountId)) setSelectedAccountId(accountQuery.data[0].id); }, [accountQuery.data, selectedAccountId]);
   const snapshot = dashboardQuery.data;
