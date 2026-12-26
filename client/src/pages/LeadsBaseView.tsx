@@ -23,6 +23,7 @@ type ConversionRow = {
   adset_name: string | null;
   campaign_name: string | null;
   source: string;
+  raw_payload: Record<string, unknown> | null;
   mapped_data: Record<string, unknown> | null;
   converted_at: string | null;
   created_at: string;
@@ -38,6 +39,21 @@ function formatAnswer(value: unknown): string {
   return String(value);
 }
 
+/** Extrai pares (chave raw, valor) do payload bruto do formulário Meta. */
+function rawEntries(raw: Record<string, unknown> | null): Array<[string, unknown]> {
+  const fieldData = (raw as { field_data?: Array<{ name?: string; values?: unknown[] }> } | null)?.field_data;
+  if (!Array.isArray(fieldData)) return [];
+  const entries: Array<[string, unknown]> = [];
+  for (const field of fieldData) {
+    if (!field || typeof field.name !== "string") continue;
+    const value = Array.isArray(field.values)
+      ? field.values.length === 1 ? field.values[0] : field.values.join(", ")
+      : field.values;
+    entries.push([field.name, value]);
+  }
+  return entries;
+}
+
 export default function LeadsBaseView() {
   const { isAuthenticated, loading: authLoading } = useAuth();
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
@@ -49,13 +65,15 @@ export default function LeadsBaseView() {
   const [conversions, setConversions] = useState<ConversionRow[]>([]);
   const [pageNames, setPageNames] = useState<Record<string, string>>({});
   const [formNames, setFormNames] = useState<Record<string, string>>({});
+  const [fieldMappings, setFieldMappings] = useState<Record<string, Record<string, string>>>({});
+  const [fieldLabels, setFieldLabels] = useState<Record<string, string>>({});
   const [leadsLoading, setLeadsLoading] = useState(false);
 
   const loadLeads = useCallback(async (ws: string, page: number) => {
     setLeadsLoading(true);
     const from = (page - 1) * PAGE_SIZE;
     const to = from + PAGE_SIZE - 1;
-    const [leadResult, pageResult, formResult] = await Promise.all([
+    const [leadResult, pageResult, formResult, mappingResult, customResult] = await Promise.all([
       supabase
         .from("leads")
         .select("id,name,email,phone,conversions_count,created_at", { count: "exact" })
@@ -64,6 +82,8 @@ export default function LeadsBaseView() {
         .range(from, to),
       supabase.from("pages").select("page_id,name").eq("workspace_id", ws),
       supabase.from("forms").select("form_id,name").eq("workspace_id", ws),
+      supabase.from("field_mappings").select("form_id,meta_field_key,target_field").eq("workspace_id", ws),
+      supabase.from("custom_fields").select("field_key,label").eq("workspace_id", ws),
     ]);
     if (leadResult.error) {
       toast.error("Falha ao carregar leads", { description: leadResult.error.message });
@@ -75,11 +95,17 @@ export default function LeadsBaseView() {
     setLeadTotal(leadResult.count ?? 0);
     setPageNames(Object.fromEntries((pageResult.data ?? []).map(row => [row.page_id, row.name ?? row.page_id])));
     setFormNames(Object.fromEntries((formResult.data ?? []).map(row => [row.form_id, row.name ?? row.form_id])));
+    setFieldMappings((mappingResult.data ?? []).reduce<Record<string, Record<string, string>>>((acc, row) => {
+      const form = (acc[row.form_id] ??= {});
+      form[row.meta_field_key] = row.target_field;
+      return acc;
+    }, {}));
+    setFieldLabels(Object.fromEntries((customResult.data ?? []).map(row => [row.field_key, row.label])));
     const ids = rows.map(row => row.id);
     if (ids.length) {
       const { data: convData } = await supabase
         .from("conversions")
-        .select("id,lead_id,form_id,page_id,ad_name,adset_name,campaign_name,source,mapped_data,converted_at,created_at")
+        .select("id,lead_id,form_id,page_id,ad_name,adset_name,campaign_name,source,raw_payload,mapped_data,converted_at,created_at")
         .in("lead_id", ids)
         .order("converted_at", { ascending: false });
       setConversions((convData ?? []) as ConversionRow[]);
@@ -182,14 +208,22 @@ export default function LeadsBaseView() {
                         const when = conversion.converted_at ?? conversion.created_at;
                         const pageName = conversion.page_id ? pageNames[conversion.page_id] ?? conversion.page_id : null;
                         const formName = conversion.form_id ? formNames[conversion.form_id] ?? conversion.form_id : null;
-                        const answers = Object.entries(conversion.mapped_data ?? {});
+                        const mapping = conversion.form_id ? fieldMappings[conversion.form_id] ?? {} : {};
+                        const raw = rawEntries(conversion.raw_payload);
+                        // Aplica o mapeamento atual: chave mapeada -> nome do campo; sem mapeamento -> chave raw.
+                        const answers: Array<[string, unknown]> = raw.length
+                          ? raw.map(([key, value]) => {
+                              const target = mapping[key];
+                              return [target ? fieldLabels[target] ?? target : key, value] as [string, unknown];
+                            })
+                          : Object.entries(conversion.mapped_data ?? {}).map(([key, value]) => [fieldLabels[key] ?? key, value] as [string, unknown]);
                         return <li key={conversion.id}>
                           <p className="lead-conversion-head">
                             <b>{formName ?? "Formulário não informado"}</b>
                             {pageName ? <> · Página {pageName}</> : null}
                             {" · "}{new Date(when).toLocaleString("pt-BR")}
                           </p>
-                          {answers.length ? <div className="lead-conversion-answers">{answers.map(([key, value]) => <div className="mapping-answer" key={key}><span>{key}</span><strong>{formatAnswer(value)}</strong></div>)}</div> : <p className="settings-help">Sem respostas gravadas.</p>}
+                          {answers.length ? <div className="lead-conversion-answers">{answers.map(([key, value], index) => <div className="mapping-answer" key={`${key}-${index}`}><span>{key}</span><strong>{formatAnswer(value)}</strong></div>)}</div> : <p className="settings-help">Sem respostas gravadas.</p>}
                         </li>;
                       })}</ol></> : <p>Nenhuma conversão registrada.</p>}
                     </div>}
