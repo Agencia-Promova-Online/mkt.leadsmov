@@ -152,9 +152,9 @@ export default function MetaLeadsView() {
     if (!workspaceId) return;
     setBusy("backfill");
     try {
-      const result = await invokeFunction<{ scanned?: number; leads?: number; updated?: number; skipped?: number }>("backfill-leads", { workspace_id: workspaceId });
+      const result = await invokeFunction<{ scanned?: number; leads?: number; updated?: number; skipped?: number; merged?: number; removed?: number }>("backfill-leads", { workspace_id: workspaceId });
       toast.success("Leads atualizados", {
-        description: `${result.updated ?? 0} leads atualizados · ${result.scanned ?? 0} conversões analisadas${result.skipped ? ` · ${result.skipped} ignorados` : ""}`,
+        description: `${result.updated ?? 0} leads atualizados · ${result.scanned ?? 0} conversões analisadas${result.merged ? ` · ${result.merged} grupos fundidos (${result.removed ?? 0} duplicados removidos)` : ""}${result.skipped ? ` · ${result.skipped} ignorados` : ""}`,
       });
       await loadStructure(workspaceId);
     } catch (error) {
