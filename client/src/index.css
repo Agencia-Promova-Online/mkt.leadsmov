@@ -560,6 +560,15 @@
 .lead-mapping-drawer-header p:not(.section-eyebrow) { margin: 5px 0 0; color: #8b9bb2; font-size: 11px; }
 .lead-form-list { display: grid; gap: 12px; }
 .lead-form-list .share-link-card { display: grid; gap: 12px; }
+
+/* ===== Busca e filtros (páginas conectadas / formulários) ===== */
+.list-search-bar { margin-bottom: 16px; }
+.list-search-bar .search-wrap, .drawer-tools .search-wrap { width: 100%; height: 40px; }
+.drawer-tools { display: grid; gap: 12px; margin-bottom: 16px; }
+.filter-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.filter-chip { display: inline-flex; align-items: center; padding: 7px 13px; border: 1px solid #263754; border-radius: 999px; background: #0b1424; color: #9fb0c7; font-size: 11px; font-weight: 600; cursor: pointer; transition: background .16s ease, color .16s ease, border-color .16s ease; }
+.filter-chip:hover { background: #142339; color: #dbe5f2; }
+.filter-chip.active { border-color: #8879e6; background: rgba(136,121,230,.14); color: #d6ccff; }
 .share-status.configured { color: #86efac; border-color: rgba(34,197,94,.35); background: rgba(34,197,94,.08); }
 .share-status.not-configured { color: #fcd34d; border-color: rgba(245,158,11,.35); background: rgba(245,158,11,.08); }
 .lead-form-mapping-fields { display: grid; gap: 0; padding: 4px 12px 10px; border: 1px solid #20304a; border-radius: 9px; background: rgba(7,14,26,.55); }

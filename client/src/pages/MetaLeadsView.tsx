@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Facebook, Loader2, RefreshCw, Settings2, Trash2, Users, Wand2 } from "lucide-react";
+import { CheckCircle2, Facebook, Loader2, RefreshCw, Search, Settings2, Trash2, Users, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -67,6 +67,9 @@ export default function MetaLeadsView() {
   const [busy, setBusy] = useState<string | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [selectedFormId, setSelectedFormId] = useState<string | null>(null);
+  const [pageSearch, setPageSearch] = useState("");
+  const [formSearch, setFormSearch] = useState("");
+  const [formFilter, setFormFilter] = useState<"all" | "mapped" | "unmapped">("all");
 
   const loadStructure = useCallback(async (ws: string) => {
     const [pageResult, formResult, mappingResult, fieldResult] = await Promise.all([
@@ -252,6 +255,24 @@ export default function MetaLeadsView() {
   const selectedPage = pages.find(page => page.id === selectedPageId) ?? null;
   const pageForms = selectedPage ? forms.filter(form => form.page_id === selectedPage.page_id) : [];
 
+  // Um formulário é "mapeado" quando todas as perguntas têm um alvo definido.
+  const isFormMapped = (form: FormRow): boolean => {
+    const questions = form.questions ?? [];
+    return questions.length > 0 && questions.every(question => Boolean(mappings.find(mapping => mapping.form_id === form.form_id && mapping.meta_field_key === questionKey(question))?.target_field));
+  };
+
+  const pageQuery = pageSearch.trim().toLocaleLowerCase("pt-BR");
+  const filteredPages = pageQuery ? pages.filter(page => `${page.name ?? ""} ${page.page_id}`.toLocaleLowerCase("pt-BR").includes(pageQuery)) : pages;
+
+  const formQuery = formSearch.trim().toLocaleLowerCase("pt-BR");
+  const filteredForms = pageForms.filter(form => {
+    const mapped = isFormMapped(form);
+    if (formFilter === "mapped" && !mapped) return false;
+    if (formFilter === "unmapped" && mapped) return false;
+    if (formQuery && !`${form.name ?? ""} ${form.form_id}`.toLocaleLowerCase("pt-BR").includes(formQuery)) return false;
+    return true;
+  });
+
   if (authLoading) {
     return <section className="settings-page"><div className="settings-loading"><RefreshCw className="animate-spin" size={18} /> Validando acesso...</div></section>;
   }
@@ -291,8 +312,10 @@ export default function MetaLeadsView() {
         </div>
       </div>
 
+      {pages.length ? <div className="list-search-bar"><div className="search-wrap"><Search size={15} /><input className="share-input" value={pageSearch} onChange={event => setPageSearch(event.target.value)} placeholder="Buscar página por nome ou ID" /></div></div> : null}
+
       {pages.length ? <div className="custom-field-list">
-        {pages.map(page => <article className="share-link-card" key={page.id}>
+        {filteredPages.length ? filteredPages.map(page => <article className="share-link-card" key={page.id}>
           <div className="share-card-top">
             <button className="lead-page-title" onClick={() => { setSelectedPageId(page.id); setSelectedFormId(null); }}>
               <h4>{page.name ?? page.page_id}</h4>
@@ -319,7 +342,7 @@ export default function MetaLeadsView() {
               {busy === `remove:${page.id}` ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
             </button>
           </div>
-        </article>)}
+        </article>) : <div className="share-empty"><Facebook size={24} /><p>Nenhuma página corresponde à busca.</p></div>}
       </div> : <div className="share-empty"><Facebook size={24} /><p>Nenhuma Página armazenada. Use “Conectar Página” e escolha os ativos no diálogo da Meta.</p><button className="button-primary" onClick={connectPage} disabled={busy === "oauth"}>Conectar Página</button></div>}
     </div>}
 
@@ -333,10 +356,16 @@ export default function MetaLeadsView() {
           </div>
           <button className="button-secondary small" onClick={() => { setSelectedPageId(null); setSelectedFormId(null); }}>Fechar</button>
         </div>
+        <div className="drawer-tools">
+          <div className="search-wrap"><Search size={15} /><input className="share-input" value={formSearch} onChange={event => setFormSearch(event.target.value)} placeholder="Buscar formulário por nome" /></div>
+          <div className="filter-chips">
+            {([["all", "Todos"], ["mapped", "Mapeados"], ["unmapped", "Não mapeados"]] as const).map(([value, label]) => <button key={value} type="button" className={`filter-chip ${formFilter === value ? "active" : ""}`} onClick={() => setFormFilter(value)}>{label}</button>)}
+          </div>
+        </div>
         {pageForms.length ? <div className="lead-form-list">
-          {pageForms.map(form => {
+          {filteredForms.length ? filteredForms.map(form => {
             const questions = form.questions ?? [];
-            const configured = questions.length > 0 && questions.every(question => Boolean(mappings.find(mapping => mapping.form_id === form.form_id && mapping.meta_field_key === questionKey(question))?.target_field));
+            const configured = isFormMapped(form);
             const open = selectedFormId === form.form_id;
             return <article className="share-link-card" key={form.id}>
               <div className="share-card-top">
@@ -375,7 +404,7 @@ export default function MetaLeadsView() {
                 }) : <p className="settings-help">A Meta não retornou perguntas para este formulário. Rode “Sincronizar” e confira o acesso do app à Página.</p>}
               </div>}
             </article>;
-          })}
+          }) : <div className="share-empty"><Settings2 size={22} /><p>Nenhum formulário corresponde à busca ou ao filtro selecionado.</p></div>}
         </div> : <div className="share-empty"><Settings2 size={24} /><p>Nenhum formulário encontrado para esta Página. Rode “Sincronizar” e confira o acesso do app à Página.</p></div>}
       </aside>
     </div>}
