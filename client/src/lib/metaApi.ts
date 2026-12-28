@@ -88,4 +88,6 @@ export const metaApi = {
   sync: (input: DashboardInput) => invokeMeta<DashboardSnapshot>("sync", input),
   aiSummary: (input: DashboardInput) => invokeMeta<AiSummary>("aiSummary", input),
   creativePreview: (input: { accountId: string; adId: string; adFormat?: string }) => invokeMeta<CreativePreview>("creativePreview", input),
+  /** Prévia do criativo resolvida direto pelo id do anúncio (usada no histórico do lead). */
+  creativePreviewByAd: (input: { adId: string; adFormat?: string }) => invokeMeta<CreativePreview>("creativePreviewByAd", input),
 };

@@ -630,7 +630,7 @@
 .lead-history-tag { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid #263754; border-radius: 999px; background: rgba(12,21,37,.75); color: #b9c6dc; font-size: 10px; }
 .lead-history-tag b { color: #e5ecf7; font-weight: 600; }
 .lead-history-time { flex: 0 0 auto; color: #8294ad; font-size: 10px; white-space: nowrap; }
-.lead-history-toggle { padding: 12px 18px 0; }
+.lead-history-toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 18px 0; }
 .lead-history-toggle button { display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; border: 1px solid #2a3a59; border-radius: 9px; background: #16243a; color: #d4dcec; font-size: 10px; font-weight: 700; }
 .lead-history-toggle button:hover { background: #1c304e; }
 .lead-history-toggle svg { transition: transform .16s ease; }

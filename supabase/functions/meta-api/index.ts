@@ -8,6 +8,7 @@ import {
   generateAiSummary,
   getConnectionStatus,
   getCreativePreview,
+  getCreativePreviewByAdId,
   getDashboard,
   listAccounts,
   type DateRange,
@@ -34,6 +35,11 @@ async function handle(action: string, body: Record<string, unknown>) {
       const adId = body.adId as string | undefined;
       if (!accountId || !adId) throw new Error("accountId e adId são obrigatórios.");
       return getCreativePreview(accountId, adId, (body.adFormat as string) ?? "MOBILE_FEED_STANDARD");
+    }
+    case "creativePreviewByAd": {
+      const adId = body.adId as string | undefined;
+      if (!adId) throw new Error("adId é obrigatório.");
+      return getCreativePreviewByAdId(adId, (body.adFormat as string) ?? "MOBILE_FEED_STANDARD");
     }
     case "aiSummary": {
       const snapshot = accountId === "__all__"

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ChevronDown, Loader2, Mail, Phone, RefreshCw, Tag, Trash2, Trophy, User, Users, Zap } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronDown, ExternalLink, Loader2, Mail, Phone, Play, RefreshCw, Tag, Trash2, Trophy, User, Users, X, Zap } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useLocation, useRoute } from "wouter";
 import { supabase } from "@/lib/supabase";
+import { metaApi } from "@/lib/metaApi";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { startLogin } from "@/const";
 
@@ -20,6 +22,7 @@ type ConversionRow = {
   lead_id: string | null;
   form_id: string | null;
   page_id: string | null;
+  ad_id: string | null;
   ad_name: string | null;
   adset_name: string | null;
   campaign_name: string | null;
@@ -85,6 +88,7 @@ export default function LeadHistoryView() {
   const [notFound, setNotFound] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [previewConversion, setPreviewConversion] = useState<ConversionRow | null>(null);
 
   const goBack = () => {
     const from = new URLSearchParams(window.location.search).get("from");
@@ -115,7 +119,7 @@ export default function LeadHistoryView() {
       supabase.from("leads").select("id,name,email,phone,conversions_count,created_at").eq("workspace_id", ws).eq("id", id).maybeSingle(),
       supabase
         .from("conversions")
-        .select("id,lead_id,form_id,page_id,ad_name,adset_name,campaign_name,source,raw_payload,mapped_data,converted_at,created_at")
+        .select("id,lead_id,form_id,page_id,ad_id,ad_name,adset_name,campaign_name,source,raw_payload,mapped_data,converted_at,created_at")
         .eq("workspace_id", ws)
         .eq("lead_id", id)
         .order("converted_at", { ascending: false }),
@@ -203,6 +207,27 @@ export default function LeadHistoryView() {
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
+
+  // Prévia do criativo do anúncio que gerou a conversão (via Meta Graph API).
+  const previewQuery = useQuery({
+    queryKey: ["lead-creative-preview", previewConversion?.ad_id],
+    queryFn: () => metaApi.creativePreviewByAd({ adId: previewConversion?.ad_id ?? "", adFormat: "MOBILE_FEED_STANDARD" }),
+    enabled: Boolean(previewConversion?.ad_id),
+    retry: false,
+  });
+
+  const openPreviewInNewTab = () => {
+    const iframeHtml = previewQuery.data?.iframeHtml;
+    if (!iframeHtml) return;
+    const previewWindow = window.open("", "_blank");
+    if (!previewWindow) {
+      toast.warning("O navegador bloqueou a nova guia. Permita pop-ups para abrir o preview.");
+      return;
+    }
+    previewWindow.opener = null;
+    previewWindow.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Preview · ${previewConversion?.ad_name ?? "Criativo"}</title><style>html,body{margin:0;min-height:100%;background:#070e1a;color:#e8eef8;font-family:Arial,sans-serif}body{display:grid;place-items:center;padding:28px;box-sizing:border-box}.preview{width:min(420px,100%);min-height:420px;overflow:hidden;border-radius:14px;background:#fff;box-shadow:0 24px 70px rgba(0,0,0,.45)}</style></head><body><main class="preview">${iframeHtml}</main></body></html>`);
+    previewWindow.document.close();
+  };
 
   if (authLoading) {
     return <div className="lead-history-shell"><div className="lead-history-content"><div className="lead-history-empty"><Loader2 className="animate-spin" size={22} /><p>Carregando histórico do lead…</p></div></div></div>;
@@ -293,6 +318,7 @@ export default function LeadHistoryView() {
                 <time className="lead-history-time">{formatDateTime(when)}</time>
               </div>
               <div className="lead-history-toggle">
+                {conversion.ad_id && <button onClick={() => setPreviewConversion(conversion)}><Play size={12} /> Ver criativo</button>}
                 <button onClick={() => toggleConversion(conversion.id)} aria-expanded={!isCollapsed}>
                   <ChevronDown size={13} className={isCollapsed ? "" : "open"} /> {isCollapsed ? "Exibir detalhes" : "Recolher"}
                 </button>
@@ -319,6 +345,26 @@ export default function LeadHistoryView() {
           <button className="button-danger" onClick={handleDelete} disabled={deleting}>{deleting ? <><Loader2 size={14} className="animate-spin" /> Deletando…</> : <><Trash2 size={14} /> Deletar</>}</button>
         </div>
       </div>
+    </div>}
+    {previewConversion && <div className="preview-modal-backdrop" role="presentation" onClick={() => setPreviewConversion(null)}>
+      <section className="preview-modal" role="dialog" aria-modal="true" aria-labelledby="lead-creative-preview-title" onClick={event => event.stopPropagation()}>
+        <div className="preview-modal-header">
+          <div>
+            <p className="section-eyebrow">Preview via Meta Graph API</p>
+            <h2 id="lead-creative-preview-title">{previewConversion.ad_name ?? previewQuery.data?.creativeName ?? "Criativo do anúncio"}</h2>
+            <p>Player gerado pelo endpoint /previews do criativo.</p>
+          </div>
+          <div className="preview-modal-header-actions">
+            {previewQuery.data?.iframeHtml && <button className="preview-new-tab" onClick={openPreviewInNewTab}><ExternalLink size={14} /> Abrir player em outra aba</button>}
+            <button className="icon-button" aria-label="Fechar preview" onClick={() => setPreviewConversion(null)}><X size={18} /></button>
+          </div>
+        </div>
+        <div className="preview-modal-body">
+          {previewQuery.isLoading && <div className="preview-loading"><Loader2 size={22} className="animate-spin" /> Gerando player do criativo…</div>}
+          {previewQuery.isError && <div className="preview-error"><AlertTriangle size={20} /><strong>Não foi possível carregar esta prévia</strong><span>{previewQuery.error.message}</span><button className="button-secondary" onClick={() => previewQuery.refetch()}>Tentar novamente</button></div>}
+          {previewQuery.data?.iframeHtml && <div className="meta-iframe-shell" dangerouslySetInnerHTML={{ __html: previewQuery.data.iframeHtml }} />}
+        </div>
+      </section>
     </div>}
   </div>;
 }

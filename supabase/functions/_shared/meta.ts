@@ -493,6 +493,20 @@ export async function getCreativePreview(accountId: string, adId: string, adForm
   return { creativeId, creativeName: ad?.creative?.name ?? "Criativo sem nome", iframeHtml, adFormat };
 }
 
+// Resolve a prévia a partir do id do anúncio (o id é um nó único na Graph API),
+// sem precisar enumerar os anúncios de uma conta. Usado no histórico do lead.
+export async function getCreativePreviewByAdId(adId: string, adFormat: string): Promise<CreativePreview> {
+  const adResponse = await graphRequest<{ id?: string; creative?: { id?: string; name?: string } }>(adId, {
+    fields: "id,creative{id,name}",
+  });
+  const creativeId = adResponse.creative?.id;
+  if (!creativeId) throw new Error("A Meta não retornou o criativo associado a este anúncio.");
+  const previewResponse = await graphRequest<{ data?: Array<{ body?: string }> }>(`${creativeId}/previews`, { ad_format: adFormat });
+  const iframeHtml = previewResponse.data?.[0]?.body;
+  if (!iframeHtml) throw new Error("A Meta não retornou o player de prévia para este criativo.");
+  return { creativeId, creativeName: adResponse.creative?.name ?? "Criativo sem nome", iframeHtml, adFormat };
+}
+
 export async function getConnectionStatus() {
   const configured = Boolean(await getStoredMetaAccessToken());
   return {
