@@ -456,9 +456,9 @@ export default function Home() {
       <p className="nav-label">Workspace</p>
       <nav className="nav-stack">
         <button className={`nav-item ${activeView === "overview" ? "active" : ""}`} onClick={() => { setActiveView("overview"); setMobileMenu(false); }}><BarChart3 size={17} /><span>Visão geral</span><span className="nav-active-dot" /></button>
-        <button className={`nav-item ${activeView === "ads" ? "active" : ""}`} onClick={() => { setActiveView("ads"); setMobileMenu(false); }}><Layers3 size={17} /><span>Anúncios</span><span className="nav-counter">6</span></button>
+        <button className={`nav-item ${activeView === "ads" ? "active" : ""}`} onClick={() => { setActiveView("ads"); setMobileMenu(false); }}><Layers3 size={17} /><span>Campanhas</span><span className="nav-counter">6</span></button>
         <button className={`nav-item ${activeView === "recommendations" ? "active" : ""}`} onClick={() => { setActiveView("recommendations"); setMobileMenu(false); }}><Sparkles size={17} /><span>Recomendações</span><span className="nav-counter highlight">4</span></button>
-        <button className={`nav-item ${activeView === "leads" ? "active" : ""}`} onClick={() => { setActiveView("leads"); setMobileMenu(false); }}><Users size={17} /><span>Leads Ads</span></button>
+        <button className={`nav-item ${activeView === "leads" ? "active" : ""}`} onClick={() => { setActiveView("leads"); setMobileMenu(false); }}><Users size={17} /><span>Integrações</span></button>
         <button className={`nav-item ${activeView === "leads-base" ? "active" : ""}`} onClick={() => { setActiveView("leads-base"); setMobileMenu(false); }}><Database size={17} /><span>Base de leads</span></button>
         <button className={`nav-item ${activeView === "leads-fields" ? "active" : ""}`} onClick={() => { setActiveView("leads-fields"); setMobileMenu(false); }}><Settings2 size={17} /><span>Campos personalizados</span></button>
         <button className={`nav-item ${activeView === "webhooks" ? "active" : ""}`} onClick={() => { setActiveView("webhooks"); setMobileMenu(false); }}><Webhook size={17} /><span>Webhook</span></button>
