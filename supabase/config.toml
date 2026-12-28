@@ -82,3 +82,7 @@ verify_jwt = true
 # Remove um lead e seu histórico; chamada pelo painel autenticado.
 [functions.delete-lead]
 verify_jwt = true
+
+# Reaplica o mapeamento aos leads já recebidos; chamada pelo painel autenticado.
+[functions.backfill-leads]
+verify_jwt = true

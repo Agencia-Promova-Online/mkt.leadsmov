@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Facebook, Loader2, RefreshCw, Settings2, Trash2, Users } from "lucide-react";
+import { CheckCircle2, Facebook, Loader2, RefreshCw, Settings2, Trash2, Users, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -144,6 +144,23 @@ export default function MetaLeadsView() {
     }
   }, [workspaceId, loadStructure]);
 
+  // Reaplica o mapeamento atual aos leads já recebidos (solução C).
+  const runBackfill = useCallback(async () => {
+    if (!workspaceId) return;
+    setBusy("backfill");
+    try {
+      const result = await invokeFunction<{ scanned?: number; leads?: number; updated?: number; skipped?: number }>("backfill-leads", { workspace_id: workspaceId });
+      toast.success("Leads atualizados", {
+        description: `${result.updated ?? 0} leads atualizados · ${result.scanned ?? 0} conversões analisadas${result.skipped ? ` · ${result.skipped} ignorados` : ""}`,
+      });
+      await loadStructure(workspaceId);
+    } catch (error) {
+      toast.error("Falha ao reaplicar o mapeamento", { description: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setBusy(null);
+    }
+  }, [workspaceId, loadStructure]);
+
   // Retorno do OAuth (redirect do meta-oauth-callback).
   const [oauthHandled, setOauthHandled] = useState(false);
   useEffect(() => {
@@ -260,6 +277,7 @@ export default function MetaLeadsView() {
       <div className="share-list-header">
         <Facebook size={18} />
         <div><h3>Páginas conectadas</h3><p>{pages.length} páginas armazenadas · selecione uma para ver formulários e mapeamentos.</p></div>
+        <button className="button-secondary small" onClick={runBackfill} disabled={busy === "backfill"} title="Reaplica o mapeamento atual a todos os leads já recebidos"><Wand2 size={14} /> {busy === "backfill" ? "Reaplicando..." : "Reaplicar aos leads"}</button>
         <button className="button-secondary small" onClick={runSync} disabled={busy === "sync"}><RefreshCw size={14} /> {busy === "sync" ? "Sincronizando..." : "Sincronizar"}</button>
       </div>
 
