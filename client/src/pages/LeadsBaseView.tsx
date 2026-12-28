@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw, Search, Users } from "lucide-react";
+import { RefreshCw, Search, Send, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { supabase } from "@/lib/supabase";
+import { invokeFunction } from "@/lib/invokeFunction";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { startLogin } from "@/const";
 
@@ -33,6 +34,9 @@ type ConversionRow = {
 /** Par (página, formulário) derivado das conversões — base dos filtros dinâmicos. */
 type FilterPair = { page_id: string | null; form_id: string | null; count: number };
 
+/** Webhook de destino configurado na área de webhooks. */
+type IntegrationRow = { id: string; name: string; url: string; active: boolean; page_ids: string[] };
+
 const PAGE_SIZE = 25;
 
 export default function LeadsBaseView() {
@@ -49,6 +53,8 @@ export default function LeadsBaseView() {
   const [pageNames, setPageNames] = useState<Record<string, string>>({});
   const [formNames, setFormNames] = useState<Record<string, string>>({});
   const [pairs, setPairs] = useState<FilterPair[]>([]);
+  const [integrations, setIntegrations] = useState<IntegrationRow[]>([]);
+  const [resending, setResending] = useState<string | null>(null);
   const [leadsLoading, setLeadsLoading] = useState(false);
 
   const loadLeads = useCallback(async (ws: string, page: number, pageFilter: string, formFilter: string) => {
@@ -63,7 +69,7 @@ export default function LeadsBaseView() {
       .eq("workspace_id", ws);
     if (pageFilter) leadQuery = leadQuery.eq("conversions.page_id", pageFilter);
     if (formFilter) leadQuery = leadQuery.eq("conversions.form_id", formFilter);
-    const [leadResult, pageResult, formResult, convResult, pairResult] = await Promise.all([
+    const [leadResult, pageResult, formResult, convResult, pairResult, integrationResult] = await Promise.all([
       leadQuery.order("created_at", { ascending: false }).range(from, to),
       supabase.from("pages").select("page_id,name").eq("workspace_id", ws),
       supabase.from("forms").select("form_id,name").eq("workspace_id", ws),
@@ -73,6 +79,7 @@ export default function LeadsBaseView() {
         .eq("workspace_id", ws)
         .order("converted_at", { ascending: false }),
       supabase.from("conversions").select("page_id,form_id").eq("workspace_id", ws),
+      supabase.from("integrations").select("id,name,url,active,page_ids").eq("workspace_id", ws),
     ]);
     if (leadResult.error) {
       toast.error("Falha ao carregar leads", { description: leadResult.error.message });
@@ -86,6 +93,7 @@ export default function LeadsBaseView() {
     setPageNames(Object.fromEntries((pageResult.data ?? []).map(row => [row.page_id, row.name ?? row.page_id])));
     setFormNames(Object.fromEntries((formResult.data ?? []).map(row => [row.form_id, row.name ?? row.form_id])));
     setConversions(((convResult.data ?? []) as ConversionRow[]).filter(row => row.lead_id && ids.has(row.lead_id)));
+    setIntegrations((integrationResult.data ?? []) as IntegrationRow[]);
     const grouped = new Map<string, FilterPair>();
     for (const row of (pairResult.data ?? []) as Array<{ page_id: string | null; form_id: string | null }>) {
       const key = `${row.page_id ?? ""}::${row.form_id ?? ""}`;
@@ -187,6 +195,41 @@ export default function LeadsBaseView() {
     return map;
   }, [conversions]);
 
+  // Webhooks ativos que cobrem as páginas do lead (lista vazia de páginas = todas).
+  const webhooksForLead = useCallback((leadId: string) => {
+    const pages = new Set((conversionsByLead.get(leadId) ?? []).map(row => row.page_id).filter((value): value is string => Boolean(value)));
+    return integrations.filter(item => item.active && (item.page_ids.length === 0 || item.page_ids.some(pageId => pages.has(pageId))));
+  }, [conversionsByLead, integrations]);
+
+  // Reenvia o lead para todos os webhooks ativos que cobrem as páginas dele.
+  const resendLead = useCallback(async (lead: LeadRow) => {
+    if (!workspaceId) return;
+    const targets = webhooksForLead(lead.id);
+    if (!targets.length) {
+      toast.error("Sem webhook para este lead", { description: "Nenhum webhook ativo cobre a página deste lead." });
+      return;
+    }
+    const label = lead.name ?? lead.email ?? lead.phone ?? lead.id;
+    setResending(lead.id);
+    try {
+      const results = await Promise.all(targets.map(target => invokeFunction<{ ok: boolean; status: number; response: string }>("webhook-test", {
+        workspace_id: workspaceId,
+        integration_id: target.id,
+        lead_id: lead.id,
+      })));
+      const delivered = results.filter(result => result.ok).length;
+      if (delivered === results.length) {
+        toast.success("Lead reenviado", { description: `${delivered} webhook(s) entregaram · ${label}` });
+      } else {
+        toast.error("Alguns envios falharam", { description: `${delivered}/${results.length} entregues · ${label}` });
+      }
+    } catch (error) {
+      toast.error("Falha ao reenviar o lead", { description: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setResending(null);
+    }
+  }, [workspaceId, webhooksForLead]);
+
   const filteredLeads = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("pt-BR");
     if (!query) return leads;
@@ -250,6 +293,7 @@ export default function LeadsBaseView() {
                 const lastPageName = last?.page_id ? pageNames[last.page_id] ?? last.page_id : "";
                 const lastFormName = last?.form_id ? formNames[last.form_id] ?? last.form_id : "";
                 const lastLabel = [lastPageName, lastFormName].filter(Boolean).join(" - ");
+                const webhookCount = webhooksForLead(lead.id).length;
                 return <tr key={lead.id}>
                   <td>
                     <button className="lead-name" onClick={() => openHistory(lead.id)} title="Ver histórico do lead">
@@ -260,7 +304,17 @@ export default function LeadsBaseView() {
                   <td>{lead.conversions_count}</td>
                   <td>{last ? new Date(last.converted_at ?? last.created_at).toLocaleString("pt-BR") : "—"}<small>{lastLabel || last?.campaign_name || ""}</small></td>
                   <td>
-                    <button className="button-secondary small" onClick={() => openHistory(lead.id)}>Ver histórico</button>
+                    <div className="lead-actions">
+                      <button className="button-secondary small" onClick={() => openHistory(lead.id)}>Ver histórico</button>
+                      <button
+                        className="button-primary small"
+                        disabled={!webhookCount || resending === lead.id}
+                        onClick={() => void resendLead(lead)}
+                        title={webhookCount ? `Reenviar para ${webhookCount} webhook(s) ativo(s) desta página` : "Nenhum webhook ativo configurado para a página deste lead"}
+                      >
+                        <Send size={12} /> {resending === lead.id ? "Enviando..." : "Reenviar"}
+                      </button>
+                    </div>
                   </td>
                 </tr>;
               })}

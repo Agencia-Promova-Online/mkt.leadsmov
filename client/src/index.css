@@ -528,6 +528,8 @@
   .lead-name { display: grid; gap: 4px; padding: 0; border: 0; background: transparent; color: #dbeafe; text-align: left; cursor: pointer; }
   .lead-name:hover strong { color: #67e8f9; text-decoration: underline; }
   .lead-name small, .shared-panel td small { display: block; color: #71829c; font-size: 10px; margin-top: 3px; }
+  .lead-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+  .lead-actions button:disabled { cursor: not-allowed; opacity: .45; }
   .lead-details { margin-top: 8px; padding: 8px 10px; border-left: 2px solid #5c65b8; background: rgba(14,24,42,.72); color: #aebbd0; font-size: 10px; }
   .lead-conversion-list { display: grid; gap: 10px; margin: 8px 0 0; padding-left: 16px; }
   .lead-conversion-list li { color: #aebbd0; }
