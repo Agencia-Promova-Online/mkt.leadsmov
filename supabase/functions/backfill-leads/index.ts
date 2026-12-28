@@ -96,8 +96,8 @@ Deno.serve(async (req) => {
       if (rows.length < PAGE) break;
     }
 
-    let updated = 0;
-    let skipped = 0;
+    // Monta apenas os patches que realmente mudam algo.
+    const queue: Array<{ id: string; patch: Record<string, string> }> = [];
     for (const [leadId, identity] of identities) {
       const current = leadsById.get(leadId);
       if (!current) continue;
@@ -105,13 +105,27 @@ Deno.serve(async (req) => {
       if (identity.name && identity.name !== current.name) patch.name = identity.name;
       if (identity.email && identity.email !== current.email) patch.email = identity.email;
       if (identity.phone && identity.phone !== current.phone) patch.phone = identity.phone;
-      if (!Object.keys(patch).length) continue;
-      // Colisão no índice único de e-mail é ignorada (o lead mantém o valor atual).
-      const { error } = await admin.from("leads").update(patch)
-        .eq("workspace_id", body.workspace_id).eq("id", leadId);
-      if (error) { skipped += 1; continue; }
-      updated += 1;
+      if (Object.keys(patch).length) queue.push({ id: leadId, patch });
     }
+
+    // Grava com concorrência limitada: uma gravação por lead em série estoura o
+    // limite de wall clock da Edge Function (~150s). Um pool mantém o trabalho
+    // dentro do orçamento sem abrir conexões demais.
+    const CONCURRENCY = 20;
+    let updated = 0;
+    let skipped = 0;
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < queue.length) {
+        const item = queue[cursor++];
+        // Colisão no índice único de e-mail é ignorada (o lead mantém o valor atual).
+        const { error } = await admin.from("leads").update(item.patch)
+          .eq("workspace_id", body.workspace_id).eq("id", item.id);
+        if (error) skipped += 1;
+        else updated += 1;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
 
     return json({ ok: true, scanned, leads: identities.size, updated, skipped });
   } catch (err) {
