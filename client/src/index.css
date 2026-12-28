@@ -160,6 +160,9 @@
   .button-secondary:hover { background: #1c304e; }
   .button-primary:active, .button-secondary:active, .nav-item:active { transform: scale(.97); }
   .control-export { white-space: nowrap; }
+  .control-collapse { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 13px; border: 1px solid #2a3a59; border-radius: 9px; background: #131f33; color: #cbd6e8; font-size: 10px; font-weight: 700; white-space: nowrap; transition: .18s; }
+  .control-collapse:hover { background: #1c304e; border-color: #405477; color: #fff; }
+  .control-bar.is-collapsed { justify-content: flex-end; padding: 9px 12px; margin-bottom: 12px; }
   .data-note { display: flex; justify-content: space-between; gap: 15px; padding: 0 3px 16px; color: #64748b; font-size: 10px; }
   .data-note .text-emerald-400 { color: #6ee7b7; }
   .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }

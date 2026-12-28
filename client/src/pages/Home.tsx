@@ -19,6 +19,7 @@ import {
   CalendarDays,
   CheckCircle2,
   ChevronDown,
+  ChevronUp,
   CircleDot,
   Database,
   Download,
@@ -239,6 +240,7 @@ export default function Home() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [clientLogo, setClientLogo] = useState<string | null>(null);
   const [costMetricMode, setCostMetricMode] = useState<"results" | "conversations">("results");
+  const [controlsCollapsed, setControlsCollapsed] = useState(false);
   const accountQuery = useQuery({ queryKey: ["meta", "accounts"], queryFn: metaApi.accounts, refetchInterval: 300000 });
   const statusQuery = useQuery({ queryKey: ["meta", "status"], queryFn: metaApi.status, refetchInterval: 30000 });
   const availableAccounts = accountQuery.data?.length ? accountQuery.data : accounts;
@@ -246,6 +248,11 @@ export default function Home() {
   const selectedAccount = accountOptions.find(account => account.id === selectedAccountId) ?? accountOptions[0];
   const dateRangeInput = useMemo(() => period === "custom" && appliedCustomRange ? appliedCustomRange : null, [period, appliedCustomRange]);
   const customPending = period === "custom" && !appliedCustomRange;
+  // Barra de controles (conta/período/exportação) só nas telas de dados.
+  const showControlBar = !["settings", "sharing", "leads", "leads-base", "leads-fields", "webhooks", "users"].includes(activeView);
+  // Recolhível apenas em "Visão geral" e "Campanhas", para liberar espaço de análise.
+  const canCollapseControls = activeView === "overview" || activeView === "ads";
+  const hideControls = canCollapseControls && controlsCollapsed;
   const dashboardInput = useMemo<DashboardInput>(() => ({ accountId: selectedAccount.id, period, dateRange: dateRangeInput }), [selectedAccount.id, period, dateRangeInput]);
   const dashboardQuery = useQuery({ queryKey: ["meta", "dashboard", dashboardInput], queryFn: () => metaApi.dashboard(dashboardInput), enabled: !customPending, refetchInterval: 300000, refetchOnWindowFocus: true });
   const aiSummaryQuery = useQuery({ queryKey: ["meta", "aiSummary", dashboardInput], queryFn: () => metaApi.aiSummary(dashboardInput), enabled: activeView === "recommendations" && !customPending && Boolean(dashboardQuery.data?.hasData) });
@@ -473,9 +480,18 @@ export default function Home() {
       <header className="topbar"><button className="mobile-menu" onClick={() => setMobileMenu(true)}><Menu size={20} /></button><div className="topbar-context"><span className="context-kicker">Workspace / Performance</span><span className="context-separator">/</span><span>{activeView === "overview" ? "Visão geral" : activeView === "ads" ? "Anúncios" : activeView === "recommendations" ? "Recomendações" : activeView === "sharing" ? "Links de clientes" : activeView === "leads" ? "Leads Ads" : activeView === "leads-base" ? "Base de leads" : activeView === "leads-fields" ? "Campos personalizados" : activeView === "webhooks" ? "Webhook" : activeView === "users" ? "Usuários" : "Configurações"}</span></div><div className="topbar-actions"><span className="live-indicator"><span className="pulse-dot" /> {statusQuery.data?.state === "live" ? "Meta API conectada" : statusQuery.data?.state === "error" ? "Erro de conexão" : "Snapshot local"}</span><button className="icon-button" onClick={syncData} aria-label="Atualizar dashboard"><RefreshCw size={16} /></button><div className="user-menu"><button className="avatar" aria-label="Conta">{userInitials}</button><div className="user-menu-panel"><div className="user-menu-card"><p className="user-menu-name">{user?.name ?? "Usuário"}</p><p className="user-menu-email">{user?.email ?? "sessão ativa"}</p><button className="user-menu-logout" onClick={handleLogout}><LogOut size={15} /> Sair</button></div></div></div></div></header>
       <div className="content-wrap">
 
-        {activeView !== "settings" && activeView !== "sharing" && activeView !== "leads" && activeView !== "leads-base" && activeView !== "leads-fields" && activeView !== "webhooks" && activeView !== "users" && <section className="control-bar"><div className="control-group grow"><label>Conta de anúncios</label><AccountSearchSelect accounts={accountOptions} value={selectedAccountId} onChange={setSelectedAccountId} /></div><div className="control-group"><label>Período</label><div className="select-wrap period-select"><CalendarDays size={15} /><select value={period} onChange={event => changePeriod(event.target.value as Period)}><option value="last_7d">Últimos 7 dias</option><option value="last_30d">Últimos 30 dias</option><option value="last_90d">Últimos 90 dias</option><option value="this_month">Este mês</option><option value="custom">Personalizado</option></select><ChevronDown size={15} /></div></div><button className="button-secondary logo-upload"><Sparkles size={15} /> {clientLogo ? "Logomarca adicionada" : "Adicionar logo"}<input type="file" accept="image/png,image/jpeg,image/svg+xml" onChange={handleLogoUpload} /></button><button className="button-primary control-export" onClick={downloadReport}><Download size={15} /> CSV</button><button className="button-secondary" onClick={downloadPdf}><Download size={15} /> PDF</button></section>}
+        {showControlBar && <section className={`control-bar${hideControls ? " is-collapsed" : ""}`}>
+          {!hideControls && <>
+            <div className="control-group grow"><label>Conta de anúncios</label><AccountSearchSelect accounts={accountOptions} value={selectedAccountId} onChange={setSelectedAccountId} /></div>
+            <div className="control-group"><label>Período</label><div className="select-wrap period-select"><CalendarDays size={15} /><select value={period} onChange={event => changePeriod(event.target.value as Period)}><option value="last_7d">Últimos 7 dias</option><option value="last_30d">Últimos 30 dias</option><option value="last_90d">Últimos 90 dias</option><option value="this_month">Este mês</option><option value="custom">Personalizado</option></select><ChevronDown size={15} /></div></div>
+            <button className="button-secondary logo-upload"><Sparkles size={15} /> {clientLogo ? "Logomarca adicionada" : "Adicionar logo"}<input type="file" accept="image/png,image/jpeg,image/svg+xml" onChange={handleLogoUpload} /></button>
+            <button className="button-primary control-export" onClick={downloadReport}><Download size={15} /> CSV</button>
+            <button className="button-secondary" onClick={downloadPdf}><Download size={15} /> PDF</button>
+          </>}
+          {canCollapseControls && <button className="control-collapse" onClick={() => setControlsCollapsed(value => !value)} aria-expanded={!controlsCollapsed} title={controlsCollapsed ? "Mostrar controles" : "Recolher controles"}>{controlsCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}<span>{controlsCollapsed ? "Mostrar controles" : "Recolher"}</span></button>}
+        </section>}
 
-        {activeView !== "settings" && activeView !== "sharing" && activeView !== "leads" && activeView !== "leads-base" && activeView !== "leads-fields" && activeView !== "webhooks" && activeView !== "users" && period === "custom" && <section className="custom-period-panel"><div><p className="section-eyebrow">Intervalo sob medida</p><h3>Qual janela você quer analisar?</h3></div><div className="custom-period-fields"><label>Data inicial<input type="date" value={customSince} onChange={event => setCustomSince(event.target.value)} /></label><span>até</span><label>Data final<input type="date" value={customUntil} onChange={event => setCustomUntil(event.target.value)} /></label><button className="button-primary" disabled={!customSince || !customUntil || customSince > customUntil} onClick={applyCustomPeriod}><CheckCircle2 size={15} /> Aplicar</button></div></section>}
+        {showControlBar && !hideControls && period === "custom" && <section className="custom-period-panel"><div><p className="section-eyebrow">Intervalo sob medida</p><h3>Qual janela você quer analisar?</h3></div><div className="custom-period-fields"><label>Data inicial<input type="date" value={customSince} onChange={event => setCustomSince(event.target.value)} /></label><span>até</span><label>Data final<input type="date" value={customUntil} onChange={event => setCustomUntil(event.target.value)} /></label><button className="button-primary" disabled={!customSince || !customUntil || customSince > customUntil} onClick={applyCustomPeriod}><CheckCircle2 size={15} /> Aplicar</button></div></section>}
         {activeView === "settings" ? <MetaSettingsView /> : activeView === "leads" ? <MetaLeadsView /> : activeView === "leads-base" ? <LeadsBaseView /> : activeView === "leads-fields" ? <CustomFieldsView /> : activeView === "webhooks" ? <WebhooksView /> : activeView === "users" ? <UsersView /> : activeView === "sharing" ? <ShareLinksView /> : customPending ? <CustomPeriodEmpty since={customSince} until={customUntil} onApply={applyCustomPeriod} /> : !hasData ? <EmptyState account={selectedAccount} onSync={syncData} /> : <>
           {activeView === "overview" && <>
             <div className="data-note"><div className="flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-400" /><span>{snapshot?.source === "meta_graph_api" ? "Dados atualizados via Meta Graph API" : "Dados exibidos via snapshot local"}</span></div><span>{statusQuery.data?.lastSyncedAt ? `Última sincronização · ${new Date(statusQuery.data.lastSyncedAt).toLocaleString("pt-BR")}` : "Aguardando primeira sincronização"}{statusQuery.data?.lastWebhookAt ? ` · Webhook ${new Date(statusQuery.data.lastWebhookAt).toLocaleString("pt-BR")}` : ""}</span></div>
