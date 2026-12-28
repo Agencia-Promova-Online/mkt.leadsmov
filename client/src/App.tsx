@@ -9,12 +9,14 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 import LeadHistoryView from "./pages/LeadHistoryView";
 import Login from "./pages/Login";
+import ResetPassword from "./pages/ResetPassword";
 import SharedView from "./pages/SharedView";
 
 function Router() {
   return (
     <Switch>
       <Route path="/login" component={Login} />
+      <Route path="/reset-password" component={ResetPassword} />
       <Route path="/share/:token" component={SharedView} />
       <Route path="/lead/:id" component={LeadHistoryView} />
       <Route path="/" component={Home} />
@@ -26,7 +28,7 @@ function Router() {
 
 /** Rotas acessíveis sem autenticação. */
 function isPublicRoute(location: string) {
-  return location === "/login" || location.startsWith("/share/");
+  return location === "/login" || location === "/reset-password" || location.startsWith("/share/");
 }
 
 function LoadingSplash() {
