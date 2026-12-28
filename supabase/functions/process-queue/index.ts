@@ -7,6 +7,7 @@ import { adminClient, type SupabaseClient } from "../_shared/supabase.ts";
 import { readSecret } from "../_shared/secrets.ts";
 import { isAuthorizedCron } from "../_shared/cron.ts";
 import { graphGet } from "../_shared/graph.ts";
+import { normalizeLead } from "../_shared/lead-fields.ts";
 
 const LEAD_FIELDS =
   "id,created_time,field_data,form_id,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,is_organic,platform";
@@ -40,44 +41,6 @@ async function getUserToken(admin: SupabaseClient, workspaceId: string): Promise
   const token = await readSecret(admin, connection?.user_token_secret_id);
   userTokenCache.set(workspaceId, token);
   return token;
-}
-
-function normalizeLead(fieldData: MetaLead["field_data"], mappings: Record<string, string>) {
-  const raw: Record<string, string> = {};
-  for (const field of fieldData ?? []) {
-    const value = Array.isArray(field.values)
-      ? field.values.length === 1 ? String(field.values[0]) : field.values.join(", ")
-      : String(field.values ?? "");
-    raw[field.name] = value;
-  }
-
-  const mapped: Record<string, string> = {};
-  let email: string | null = null;
-  let phone: string | null = null;
-  let name: string | null = null;
-
-  for (const [key, value] of Object.entries(raw)) {
-    const target = mappings[key];
-    if (target) {
-      mapped[target] = value;
-      if (target === "email") email = value;
-      else if (target === "phone") phone = value;
-      else if (target === "name") name = value;
-      continue;
-    }
-    const lower = key.toLowerCase();
-    if (!email && lower.includes("email")) email = value;
-    else if (!phone && lower.includes("phone")) phone = value;
-    else if (!name && lower.includes("name")) name = value;
-    mapped[key] = value;
-  }
-
-  return {
-    email: email ? email.trim().toLowerCase() : null,
-    phone: phone ? phone.replace(/\D/g, "") : null,
-    name: name ? name.trim() : null,
-    mapped,
-  };
 }
 
 Deno.serve(async (req) => {
@@ -124,7 +87,15 @@ Deno.serve(async (req) => {
           mappings = Object.fromEntries((mappingRows ?? []).map((r) => [r.meta_field_key, r.target_field]));
         }
 
-        const normalized = normalizeLead(lead.field_data, mappings);
+        // Tipos dos campos personalizados: um alvo de tipo email/phone também
+        // conta como identidade do lead (solução B).
+        const { data: fieldRows } = await admin
+          .from("custom_fields")
+          .select("field_key, field_type")
+          .eq("workspace_id", item.workspace_id);
+        const fieldTypes = Object.fromEntries((fieldRows ?? []).map((r) => [r.field_key, r.field_type]));
+
+        const normalized = normalizeLead(lead.field_data, mappings, fieldTypes);
 
         // Enriquecimento de anúncio (não bloqueia se falhar).
         let adName = lead.ad_name ?? null;
