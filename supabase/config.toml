@@ -78,3 +78,7 @@ verify_jwt = true
 # Gestão de acesso ao painel (listar/criar/excluir usuários).
 [functions.manage-users]
 verify_jwt = true
+
+# Remove um lead e seu histórico; chamada pelo painel autenticado.
+[functions.delete-lead]
+verify_jwt = true

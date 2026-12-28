@@ -247,6 +247,9 @@ export default function LeadsBaseView() {
               {filteredLeads.map(lead => {
                 const leadConversions = conversionsByLead.get(lead.id) ?? [];
                 const last = leadConversions[0];
+                const lastPageName = last?.page_id ? pageNames[last.page_id] ?? last.page_id : "";
+                const lastFormName = last?.form_id ? formNames[last.form_id] ?? last.form_id : "";
+                const lastLabel = [lastPageName, lastFormName].filter(Boolean).join(" - ");
                 return <tr key={lead.id}>
                   <td>
                     <button className="lead-name" onClick={() => openHistory(lead.id)} title="Ver histórico do lead">
@@ -255,7 +258,7 @@ export default function LeadsBaseView() {
                     </button>
                   </td>
                   <td>{lead.conversions_count}</td>
-                  <td>{last ? new Date(last.converted_at ?? last.created_at).toLocaleString("pt-BR") : "—"}<small>{last?.campaign_name ?? (last?.form_id ? formNames[last.form_id] ?? last.form_id : "")}</small></td>
+                  <td>{last ? new Date(last.converted_at ?? last.created_at).toLocaleString("pt-BR") : "—"}<small>{lastLabel || last?.campaign_name || ""}</small></td>
                   <td>
                     <button className="button-secondary small" onClick={() => openHistory(lead.id)}>Ver histórico</button>
                   </td>

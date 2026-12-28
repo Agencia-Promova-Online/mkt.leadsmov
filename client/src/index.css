@@ -625,10 +625,10 @@
 .lead-history-toggle svg { transition: transform .16s ease; }
 .lead-history-toggle svg.open { transform: rotate(180deg); }
 .lead-history-answers { display: grid; padding: 6px 18px 16px; }
-.lead-history-answer { display: grid; grid-template-columns: minmax(130px, 230px) 1fr; gap: 6px 18px; padding: 11px 0; border-bottom: 1px dashed #1c2942; }
+.lead-history-answer { display: grid; grid-template-columns: 1fr; gap: 4px; padding: 12px 0; border-bottom: 1px dashed #1c2942; }
 .lead-history-answer:last-child { border-bottom: 0; }
-.lead-history-answer span { color: #8492aa; font-size: 11px; }
-.lead-history-answer strong { color: #e7eefb; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.lead-history-answer span { color: #8fa0ba; font-size: 11px; font-weight: 600; }
+.lead-history-answer strong { color: #eef3fc; font-size: 13px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 .lead-history-empty { min-height: 240px; display: grid; place-items: center; align-content: center; gap: 8px; color: #74849c; text-align: center; font-size: 12px; }
 .lead-history-empty svg { color: #7dd3fc; }
 .lead-history-empty h3 { margin: 0; color: #e7eefb; font: 600 18px "Space Grotesk", sans-serif; }
@@ -641,6 +641,20 @@
   .lead-history-name { font-size: 23px; }
   .lead-history-card-head { flex-direction: column; }
   .lead-history-time { order: -1; }
-  .lead-history-answer { grid-template-columns: 1fr; gap: 3px; }
   .lead-history-section span { display: none; }
+}
+
+.lead-history-hero-head { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.lead-history-delete { flex: 0 0 auto; }
+.lead-history-delete, .lead-history-modal-actions .button-danger { justify-content: center; min-height: 38px; padding: 0 14px; font-size: 11px; font-weight: 700; }
+.lead-history-modal-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 18px; background: rgba(4,8,16,.72); backdrop-filter: blur(4px); }
+.lead-history-modal { width: 100%; max-width: 440px; border: 1px solid #2a3a59; border-radius: 16px; background: linear-gradient(160deg, #111d31, #0a1220); padding: 22px; box-shadow: 0 30px 70px rgba(0,0,0,.5); }
+.lead-history-modal h3 { margin: 0 0 8px; color: #f4f7fd; font: 600 17px "Space Grotesk", sans-serif; }
+.lead-history-modal p { margin: 0; color: #a9b7cc; font-size: 12px; line-height: 1.65; }
+.lead-history-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+@media (max-width: 560px) {
+  .lead-history-hero-head { flex-direction: column; }
+  .lead-history-delete { width: 100%; }
+  .lead-history-modal-actions { flex-direction: column-reverse; }
+  .lead-history-modal-actions button { width: 100%; }
 }

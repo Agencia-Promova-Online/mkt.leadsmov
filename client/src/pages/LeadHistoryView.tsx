@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ChevronDown, Loader2, Mail, Phone, RefreshCw, Tag, Trophy, User, Users, Zap } from "lucide-react";
+import { ArrowLeft, ChevronDown, Loader2, Mail, Phone, RefreshCw, Tag, Trash2, Trophy, User, Users, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { useLocation, useRoute } from "wouter";
 import { supabase } from "@/lib/supabase";
@@ -83,10 +83,30 @@ export default function LeadHistoryView() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const goBack = () => {
     const from = new URLSearchParams(window.location.search).get("from");
     navigate(from === "leads-base" ? "/?view=leads-base" : "/");
+  };
+
+  // Remove o lead e todo o seu histórico via Edge Function (service role).
+  const handleDelete = async () => {
+    if (!workspaceId) return;
+    setDeleting(true);
+    try {
+      const { error } = await supabase.functions.invoke("delete-lead", {
+        body: { workspace_id: workspaceId, lead_id: leadId },
+      });
+      if (error) throw error;
+      toast.success("Lead deletado", { description: "O lead e todo o seu histórico de conversões foram removidos." });
+      navigate("/?view=leads-base");
+    } catch (err) {
+      toast.error("Não foi possível deletar o lead", { description: err instanceof Error ? err.message : String(err) });
+      setDeleting(false);
+      setConfirmOpen(false);
+    }
   };
 
   const loadLead = useCallback(async (ws: string, id: string) => {
@@ -211,21 +231,24 @@ export default function LeadHistoryView() {
 
     <main className="lead-history-content">
       <section className="lead-history-hero">
-        <div className="lead-history-identity">
-          <div className="lead-history-avatar" aria-hidden>{initialsOf(displayName)}</div>
-          <div>
-            <h1 className="lead-history-name">{displayName}</h1>
-            <div className="lead-history-contacts">
-              <span className="lead-history-contact">
-                <Mail size={15} />
-                {lead.email ? <a href={`mailto:${lead.email}`}>{lead.email}</a> : <em style={{ color: "#71829c" }}>E-mail não informado</em>}
-              </span>
-              <span className="lead-history-contact">
-                <Phone size={15} />
-                {lead.phone ? <a href={`tel:${lead.phone}`}>{lead.phone}</a> : <em style={{ color: "#71829c" }}>Telefone não informado</em>}
-              </span>
+        <div className="lead-history-hero-head">
+          <div className="lead-history-identity">
+            <div className="lead-history-avatar" aria-hidden>{initialsOf(displayName)}</div>
+            <div>
+              <h1 className="lead-history-name">{displayName}</h1>
+              <div className="lead-history-contacts">
+                <span className="lead-history-contact">
+                  <Mail size={15} />
+                  {lead.email ? <a href={`mailto:${lead.email}`}>{lead.email}</a> : <em style={{ color: "#71829c" }}>E-mail não informado</em>}
+                </span>
+                <span className="lead-history-contact">
+                  <Phone size={15} />
+                  {lead.phone ? <a href={`tel:${lead.phone}`}>{lead.phone}</a> : <em style={{ color: "#71829c" }}>Telefone não informado</em>}
+                </span>
+              </div>
             </div>
           </div>
+          <button className="button-danger lead-history-delete" onClick={() => setConfirmOpen(true)}><Trash2 size={14} /> Deletar lead</button>
         </div>
 
         <div className="lead-history-stats">
@@ -286,5 +309,16 @@ export default function LeadHistoryView() {
         <button className="button-secondary" onClick={() => workspaceId && loadLead(workspaceId, leadId)}><RefreshCw size={14} /> Atualizar histórico</button>
       </div>
     </main>
+
+    {confirmOpen && <div className="lead-history-modal-backdrop" onClick={() => !deleting && setConfirmOpen(false)}>
+      <div className="lead-history-modal" role="dialog" aria-modal="true" aria-labelledby="delete-lead-title" onClick={event => event.stopPropagation()}>
+        <h3 id="delete-lead-title">Deletar este lead?</h3>
+        <p>O lead <strong style={{ color: "#f4f7fd" }}>{displayName}</strong> e todo o seu histórico de conversões ({conversions.length} {conversions.length === 1 ? "evento" : "eventos"}) serão removidos permanentemente. Esta ação não pode ser desfeita.</p>
+        <div className="lead-history-modal-actions">
+          <button className="button-secondary" onClick={() => setConfirmOpen(false)} disabled={deleting}>Cancelar</button>
+          <button className="button-danger" onClick={handleDelete} disabled={deleting}>{deleting ? <><Loader2 size={14} className="animate-spin" /> Deletando…</> : <><Trash2 size={14} /> Deletar</>}</button>
+        </div>
+      </div>
+    </div>}
   </div>;
 }
