@@ -224,7 +224,7 @@ function EmptyState({ account, onSync }: { account: Account; onSync: () => void 
 export default function Home() {
   const { user, logout } = useAuth();
   const [activeView, setActiveView] = useState<View>("overview");
-  const [selectedAccountId, setSelectedAccountId] = useState(accounts[0].id);
+  const [selectedAccountId, setSelectedAccountId] = useState(ALL_ACCOUNTS_ID);
   const [period, setPeriod] = useState<Period>("last_30d");
   const [customSince, setCustomSince] = useState("");
   const [customUntil, setCustomUntil] = useState("");
@@ -267,6 +267,9 @@ export default function Home() {
     if (params.get("view") === "leads-base") setActiveView("leads-base");
   }, []);
   useEffect(() => { if (accountQuery.data?.length && selectedAccountId !== ALL_ACCOUNTS_ID && !accountQuery.data.some(account => account.id === selectedAccountId)) setSelectedAccountId(accountQuery.data[0].id); }, [accountQuery.data, selectedAccountId]);
+  // Conexão Meta: só é "live" quando o token consegue consultar a Graph API.
+  // Enquanto o status não carregou, mantém otimista (verde) para evitar flash.
+  const metaLive = statusQuery.data ? statusQuery.data.state === "live" : true;
   const snapshot = dashboardQuery.data;
   const activeCampaigns = snapshot?.campaigns?.length ? snapshot.campaigns : campaignMetrics;
   const activeAds = snapshot?.ads ?? (snapshot ? [] : adMetrics);
@@ -475,7 +478,7 @@ export default function Home() {
       <p className="nav-label mt-8">Acesso rápido</p>
       <nav className="nav-stack"><button className="nav-item" onClick={downloadPdf}><Download size={17} /><span>Baixar PDF</span></button><button className={`nav-item ${activeView === "users" ? "active" : ""}`} onClick={() => { setActiveView("users"); setMobileMenu(false); }}><UserCog size={17} /><span>Usuários</span></button><button className={`nav-item ${activeView === "settings" ? "active" : ""}`} onClick={() => { setActiveView("settings"); setMobileMenu(false); }}><SlidersHorizontal size={17} /><span>Configurações</span></button></nav>
       </div>
-      <div className="sidebar-footer"><div className="connection-status"><span className="pulse-dot" /><div className="connection-text"><p className="text-xs font-semibold text-white">Meta Ads conectado</p><p className="text-[11px] text-slate-500">{availableAccounts.length} contas disponíveis</p></div></div><div className="user-menu sidebar-user"><button className="sidebar-user-button" aria-label="Conta"><span className="avatar">{userInitials}</span><span className="sidebar-user-text"><strong className="sidebar-user-name">{user?.name ?? "Usuário"}</strong><small className="sidebar-user-email">{user?.email ?? "sessão ativa"}</small></span></button><div className="user-menu-panel"><div className="user-menu-card"><button className="user-menu-logout" onClick={handleLogout}><LogOut size={15} /> Sair</button></div></div></div><p className="sidebar-version text-[10px] uppercase tracking-[0.16em] text-slate-600">v1.0 · BR workspace</p></div>
+      <div className="sidebar-footer"><div className={`connection-status${metaLive ? "" : " is-offline"}`} title={metaLive ? undefined : statusQuery.data?.lastError ?? "Snapshot local"}><span className="pulse-dot" /><div className="connection-text"><p className={`text-xs font-semibold ${metaLive ? "text-white" : "text-rose-400"}`}>{metaLive ? "Meta Ads conectado" : "Meta Ads desconectado"}</p><p className="text-[11px] text-slate-500">{metaLive ? `${availableAccounts.length} contas disponíveis` : "Exibindo snapshot local"}</p></div></div><div className="user-menu sidebar-user"><button className="sidebar-user-button" aria-label="Conta"><span className="avatar">{userInitials}</span><span className="sidebar-user-text"><strong className="sidebar-user-name">{user?.name ?? "Usuário"}</strong><small className="sidebar-user-email">{user?.email ?? "sessão ativa"}</small></span></button><div className="user-menu-panel"><div className="user-menu-card"><button className="user-menu-logout" onClick={handleLogout}><LogOut size={15} /> Sair</button></div></div></div><p className="sidebar-version text-[10px] uppercase tracking-[0.16em] text-slate-600">v1.0 · BR workspace</p></div>
     </aside>
 
     <main className="main-content">
