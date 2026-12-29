@@ -123,7 +123,7 @@
   .connection-status { display: flex; align-items: center; gap: 9px; padding: 11px 9px; background: rgba(17,29,49,.6); border: 1px solid #17243a; border-radius: 10px; }
   .pulse-dot { display: inline-block; width: 7px; height: 7px; border-radius: 999px; background: #34d399; box-shadow: 0 0 10px rgba(52,211,153,.85); }
   .connection-status.is-offline { border-color: #51283a; background: rgba(70,22,34,.45); }
-  .connection-status.is-offline .pulse-dot { background: #fb7185; box-shadow: 0 0 10px rgba(251,113,133,.85); }
+  .pulse-dot.is-offline { background: #fb7185; box-shadow: 0 0 10px rgba(251,113,133,.85); }
   .main-content { min-width: 0; flex: 1; margin-left: 72px; background: radial-gradient(circle at 82% 0%, rgba(84,70,154,.12), transparent 29%), #070b14; }
   .icon-button, .mobile-close, .mobile-fab { border: 1px solid #1d2a42; width: 33px; height: 33px; display: grid; place-items: center; border-radius: 9px; color: #91a0b7; background: #0e1626; transition: .18s; }
   .icon-button:hover { color: #fff; border-color: #405477; }
@@ -175,8 +175,8 @@
   .control-expand { display: grid; place-items: center; width: 36px; height: 22px; border: 0; border-radius: 0 0 10px 10px; background: rgba(14,22,38,.5); color: #55647d; cursor: pointer; transition: color .18s, background .18s; }
   .control-expand:hover { background: #16233a; color: #dbe4f1; }
   .data-note { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding: 0 3px 16px; color: #64748b; font-size: 10px; }
+  .data-note-status { display: inline-flex; align-items: center; gap: 7px; }
   .data-note-sync { display: inline-flex; align-items: center; gap: 10px; }
-  .data-note .text-emerald-400 { color: #6ee7b7; }
   .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
   .metric-card { min-height: 163px; padding: 17px 18px; border-radius: 13px; border: 1px solid #1d2a42; background: linear-gradient(145deg, rgba(17,28,48,.94), rgba(11,18,32,.94)); position: relative; overflow: hidden; transition: transform .2s ease, border .2s ease; }
   .metric-card::after { content: ""; position: absolute; width: 115px; height: 115px; border-radius: 50%; right: -54px; bottom: -57px; opacity: .12; filter: blur(2px); }
