@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Facebook, Loader2, RefreshCw, Search, Settings2, Trash2, Users, Wand2 } from "lucide-react";
+import { CheckCircle2, Download, Facebook, Loader2, RefreshCw, Search, Settings2, Trash2, Users, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -163,6 +163,29 @@ export default function MetaLeadsView() {
       setBusy(null);
     }
   }, [workspaceId, loadStructure]);
+
+  // Busca todos os leads antigos dos formulários da página e funde duplicatas.
+  const importPageLeads = useCallback(
+    async (page: PageRow) => {
+      if (!workspaceId) return;
+      setBusy(`import:${page.id}`);
+      try {
+        const result = await invokeFunction<{ found?: number; processed?: number; skipped?: number; warnings?: string[] }>("import-page-leads", { workspace_id: workspaceId, page_id: page.page_id });
+        const merged = await invokeFunction<{ merged?: number; removed?: number }>("backfill-leads", { workspace_id: workspaceId });
+        const mergeNote = merged.merged ? ` · ${merged.merged} grupos fundidos (${merged.removed ?? 0} duplicados removidos)` : "";
+        toast.success("Leads antigos importados", {
+          description: `${result.processed ?? 0} de ${result.found ?? 0} conversões da página${mergeNote}${result.skipped ? ` · ${result.skipped} ignoradas` : ""}`,
+        });
+        if (result.warnings?.length) toast.warning("Avisos da importação", { description: result.warnings.slice(0, 3).join(" · ") });
+        await loadStructure(workspaceId);
+      } catch (error) {
+        toast.error("Falha ao importar os leads antigos", { description: error instanceof Error ? error.message : String(error) });
+      } finally {
+        setBusy(null);
+      }
+    },
+    [workspaceId, loadStructure]
+  );
 
   // Retorno do OAuth (redirect do meta-oauth-callback).
   const [oauthHandled, setOauthHandled] = useState(false);
@@ -328,6 +351,14 @@ export default function MetaLeadsView() {
           {page.last_error && <p className="settings-help">{page.last_error}</p>}
           <div className="share-card-actions">
             <button className="button-secondary small" onClick={() => { setSelectedPageId(page.id); setSelectedFormId(null); }}>Formulários e mapeamento</button>
+            <button
+              className="button-secondary small"
+              title="Buscar e importar todos os leads antigos dos formulários desta página (leads já existentes são fundidos, mantendo a conversão no histórico)"
+              disabled={busy === `import:${page.id}` || page.token_status !== "ok"}
+              onClick={() => void importPageLeads(page)}
+            >
+              {busy === `import:${page.id}` ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Importar leads antigos
+            </button>
             {page.subscribed && page.active
               ? <button className="button-danger small" disabled={busy === `page:${page.id}`} onClick={() => configurePage(page, false)}>Desativar captura</button>
               : <button className="button-primary small" disabled={busy === `page:${page.id}` || page.token_status !== "ok"} onClick={() => configurePage(page, true)}><CheckCircle2 size={14} /> Ativar captura</button>}
