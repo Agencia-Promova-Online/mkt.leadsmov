@@ -400,8 +400,8 @@ export default function LeadsBaseView() {
       </div>
 
       {!workspaceId ? <div className="share-empty"><RefreshCw className="animate-spin" size={22} /><p>Preparando workspace...</p></div> : leadsLoading ? <p className="share-empty">Carregando base de leads…</p> : filteredLeads.length ? <>
-        <div className="shared-table-wrap">
-          <table className="pt-5">
+        <div className="shared-table-wrap pt-4">
+          <table>
             <thead ><tr><th>Lead</th><th>Conversões</th><th>Última conversão</th><th>Detalhes</th></tr></thead>
             <tbody>
               {filteredLeads.map(lead => {
