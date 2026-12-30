@@ -54,15 +54,68 @@ function buildPageItems(current: number, total: number): Array<number | "gap"> {
   return items;
 }
 
+/** Limite de linhas por requisição do PostgREST (supabase/config.toml → max_rows). */
+const FETCH_PAGE = 1000;
+
+type QueryPage<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
+
+/**
+ * Percorre uma consulta em blocos de 1000 linhas. Sem isto, agregações locais
+ * (contagens das opções de filtro) são truncadas no limite do PostgREST e os
+ * números deixam de fechar com o total de leads.
+ */
+async function fetchAllRows<T>(query: (from: number, to: number) => QueryPage<T>): Promise<{ data: T[]; error: { message: string } | null }> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += FETCH_PAGE) {
+    const { data, error } = await query(from, from + FETCH_PAGE - 1);
+    if (error) return { data: rows, error };
+    const batch = data ?? [];
+    rows.push(...batch);
+    if (batch.length < FETCH_PAGE) break;
+  }
+  return { data: rows, error: null };
+}
+
+/** Estado da listagem preservado ao sair (ex.: abrir o histórico) e voltar. */
+type LeadsBaseState = {
+  search: string;
+  pageIndex: number;
+  filterPageId: string;
+  filterFormId: string;
+  filterConversions: string;
+};
+
+const STATE_KEY = "leads-base:state";
+
+function readPersistedState(): LeadsBaseState {
+  const fallback: LeadsBaseState = { search: "", pageIndex: 1, filterPageId: "", filterFormId: "", filterConversions: "" };
+  try {
+    const raw = window.sessionStorage.getItem(STATE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<LeadsBaseState>;
+    const page = Number(parsed.pageIndex);
+    return {
+      search: typeof parsed.search === "string" ? parsed.search : "",
+      pageIndex: Number.isInteger(page) && page > 0 ? page : 1,
+      filterPageId: typeof parsed.filterPageId === "string" ? parsed.filterPageId : "",
+      filterFormId: typeof parsed.filterFormId === "string" ? parsed.filterFormId : "",
+      filterConversions: typeof parsed.filterConversions === "string" ? parsed.filterConversions : "",
+    };
+  } catch {
+    return fallback;
+  }
+}
+
 export default function LeadsBaseView() {
   const [, navigate] = useLocation();
   const { isAuthenticated, loading: authLoading } = useAuth();
+  const [persisted] = useState(readPersistedState);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [pageIndex, setPageIndex] = useState(1);
-  const [filterPageId, setFilterPageId] = useState("");
-  const [filterFormId, setFilterFormId] = useState("");
-  const [filterConversions, setFilterConversions] = useState("");
+  const [search, setSearch] = useState(persisted.search);
+  const [pageIndex, setPageIndex] = useState(persisted.pageIndex);
+  const [filterPageId, setFilterPageId] = useState(persisted.filterPageId);
+  const [filterFormId, setFilterFormId] = useState(persisted.filterFormId);
+  const [filterConversions, setFilterConversions] = useState(persisted.filterConversions);
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [leadTotal, setLeadTotal] = useState(0);
   const [conversions, setConversions] = useState<ConversionRow[]>([]);
@@ -87,18 +140,18 @@ export default function LeadsBaseView() {
     if (pageFilter) leadQuery = leadQuery.eq("conversions.page_id", pageFilter);
     if (formFilter) leadQuery = leadQuery.eq("conversions.form_id", formFilter);
     if (conversionsFilter) leadQuery = leadQuery.eq("conversions_count", Number(conversionsFilter));
-    const [leadResult, pageResult, formResult, convResult, pairResult, integrationResult, countResult] = await Promise.all([
+    const [leadResult, pageResult, formResult, pairResult, integrationResult, countResult] = await Promise.all([
       leadQuery.order("created_at", { ascending: false }).range(from, to),
       supabase.from("pages").select("page_id,name").eq("workspace_id", ws),
       supabase.from("forms").select("form_id,name").eq("workspace_id", ws),
-      supabase
-        .from("conversions")
-        .select("id,lead_id,form_id,page_id,ad_name,adset_name,campaign_name,source,raw_payload,mapped_data,converted_at,created_at")
-        .eq("workspace_id", ws)
-        .order("converted_at", { ascending: false }),
-      supabase.from("conversions").select("page_id,form_id").eq("workspace_id", ws),
+      // Opções de página/formulário: precisa da base inteira, e não só das
+      // primeiras 1000 linhas do PostgREST.
+      fetchAllRows<{ page_id: string | null; form_id: string | null }>((page_, to_) =>
+        supabase.from("conversions").select("page_id,form_id").eq("workspace_id", ws).range(page_, to_)),
       supabase.from("integrations").select("id,name,url,active,page_ids").eq("workspace_id", ws),
-      supabase.from("leads").select("conversions_count").eq("workspace_id", ws),
+      // Opções do filtro de conversões: todas as quantidades existentes na base.
+      fetchAllRows<{ conversions_count: number | null }>((page_, to_) =>
+        supabase.from("leads").select("conversions_count").eq("workspace_id", ws).range(page_, to_)),
     ]);
     if (leadResult.error) {
       toast.error("Falha ao carregar leads", { description: leadResult.error.message });
@@ -106,15 +159,25 @@ export default function LeadsBaseView() {
       return;
     }
     const rows = (leadResult.data ?? []) as LeadRow[];
-    const ids = new Set(rows.map(row => row.id));
+    const ids = rows.map(row => row.id);
+    // Conversões apenas dos leads desta página (a lista completa estouraria o
+    // limite de linhas e deixaria leads sem "última conversão").
+    const convResult = ids.length
+      ? await supabase
+        .from("conversions")
+        .select("id,lead_id,form_id,page_id,ad_name,adset_name,campaign_name,source,raw_payload,mapped_data,converted_at,created_at")
+        .eq("workspace_id", ws)
+        .in("lead_id", ids)
+        .order("converted_at", { ascending: false })
+      : { data: [] as ConversionRow[] };
     setLeads(rows);
     setLeadTotal(leadResult.count ?? 0);
     setPageNames(Object.fromEntries((pageResult.data ?? []).map(row => [row.page_id, row.name ?? row.page_id])));
     setFormNames(Object.fromEntries((formResult.data ?? []).map(row => [row.form_id, row.name ?? row.form_id])));
-    setConversions(((convResult.data ?? []) as ConversionRow[]).filter(row => row.lead_id && ids.has(row.lead_id)));
+    setConversions((convResult.data ?? []) as ConversionRow[]);
     setIntegrations((integrationResult.data ?? []) as IntegrationRow[]);
     const grouped = new Map<string, FilterPair>();
-    for (const row of (pairResult.data ?? []) as Array<{ page_id: string | null; form_id: string | null }>) {
+    for (const row of pairResult.data) {
       const key = `${row.page_id ?? ""}::${row.form_id ?? ""}`;
       const entry = grouped.get(key) ?? { page_id: row.page_id, form_id: row.form_id, count: 0 };
       entry.count += 1;
@@ -124,7 +187,7 @@ export default function LeadsBaseView() {
     // Opções do filtro de conversões: apenas as quantidades existentes na base
     // (ex.: se o lead com mais conversões tem 2, o seletor vai até 2x).
     const conversionCounts = new Map<number, number>();
-    for (const row of (countResult.data ?? []) as Array<{ conversions_count: number | null }>) {
+    for (const row of countResult.data) {
       const value = row.conversions_count ?? 0;
       conversionCounts.set(value, (conversionCounts.get(value) ?? 0) + 1);
     }
@@ -158,6 +221,15 @@ export default function LeadsBaseView() {
     if (!workspaceId) return;
     void loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions);
   }, [workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, loadLeads]);
+
+  // Mantém filtros, busca e página ao sair da tela (ex.: abrir um histórico).
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(STATE_KEY, JSON.stringify({ search, pageIndex, filterPageId, filterFormId, filterConversions }));
+    } catch {
+      /* sessionStorage indisponível: segue sem persistir */
+    }
+  }, [search, pageIndex, filterPageId, filterFormId, filterConversions]);
 
   // Opções do filtro de páginas: apenas páginas que têm leads; se um formulário
   // estiver selecionado, restringe às páginas que contêm esse formulário.
