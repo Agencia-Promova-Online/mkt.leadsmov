@@ -141,7 +141,9 @@ export default function LeadsBaseView() {
     if (formFilter) leadQuery = leadQuery.eq("conversions.form_id", formFilter);
     if (conversionsFilter) leadQuery = leadQuery.eq("conversions_count", Number(conversionsFilter));
     const [leadResult, pageResult, formResult, pairResult, integrationResult, countResult] = await Promise.all([
-      leadQuery.order("created_at", { ascending: false }).range(from, to),
+      // Ordena pela última conversão (created_at é só o cadastro do lead, que na
+      // importação em lote fica igual para todo mundo).
+      leadQuery.order("last_conversion_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).range(from, to),
       supabase.from("pages").select("page_id,name").eq("workspace_id", ws),
       supabase.from("forms").select("form_id,name").eq("workspace_id", ws),
       // Opções de página/formulário: precisa da base inteira, e não só das
