@@ -20,3 +20,17 @@ export function text(body: string, init: ResponseInit = {}): Response {
 export function preflight(): Response {
   return new Response(null, { status: 204, headers: corsHeaders });
 }
+
+// Extrai a mensagem de um erro desconhecido. Erros do PostgREST (`.from()`/`.rpc()`)
+// não são instâncias de Error — sem isto, `String(err)` devolve "[object Object]".
+export function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === "object") {
+    const detail = err as { message?: unknown; details?: unknown; hint?: unknown; code?: unknown };
+    const parts = [detail.message, detail.details, detail.hint, detail.code]
+      .filter((part): part is string => typeof part === "string" && part.length > 0);
+    if (parts.length) return parts.join(" · ");
+    return JSON.stringify(err);
+  }
+  return String(err);
+}

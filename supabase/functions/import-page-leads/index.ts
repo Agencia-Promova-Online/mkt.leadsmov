@@ -7,7 +7,7 @@
 //
 // Chamada autenticada pelo painel (mesmo padrão de backfill-leads): valida o
 // JWT, confirma o vínculo com o workspace e opera com service role.
-import { json, preflight } from "../_shared/cors.ts";
+import { errorMessage, json, preflight } from "../_shared/cors.ts";
 import { adminClient, userClient } from "../_shared/supabase.ts";
 import { readSecret } from "../_shared/secrets.ts";
 import { listGraphPagesSafe } from "../_shared/graph.ts";
@@ -123,6 +123,6 @@ Deno.serve(async (req) => {
 
     return json({ ok: true, forms: forms.length, found: items.length, processed, skipped, warnings });
   } catch (err) {
-    return json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
+    return json({ error: errorMessage(err) }, { status: 500 });
   }
 });

@@ -10,7 +10,7 @@
 // identidade de cada lead é recalculada aqui e os grupos de duplicatas são
 // montados por união-busca. A gravação da fusão roda no banco, em
 // public.apply_lead_merges(...), para ficar rápida e consistente.
-import { json, preflight } from "../_shared/cors.ts";
+import { errorMessage, json, preflight } from "../_shared/cors.ts";
 import { adminClient, userClient } from "../_shared/supabase.ts";
 import { normalizeLead, type MetaFieldData } from "../_shared/lead-fields.ts";
 
@@ -253,6 +253,6 @@ Deno.serve(async (req) => {
 
     return json({ ok: true, scanned, leads: identities.size, updated, skipped, merged, removed });
   } catch (err) {
-    return json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
+    return json({ error: errorMessage(err) }, { status: 500 });
   }
 });
