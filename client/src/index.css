@@ -537,9 +537,14 @@
 
 
 @layer components {
-  .leads-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 15px; padding-top: 13px; border-top: 1px solid #23334e; color: #8292aa; font-size: 10px; }
-  .leads-pagination > div { display: flex; gap: 7px; }
-  .leads-pagination button:disabled { cursor: not-allowed; opacity: .4; }
+  .leads-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 15px; padding-top: 13px; border-top: 1px solid #23334e; color: #8292aa; font-size: 10px; }
+  .pagination-nav { display: inline-flex; align-items: stretch; overflow: hidden; border: 1px solid #23334e; border-radius: 7px; background: #0a1424; }
+  .pagination-cell { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 34px; padding: 0 9px; border: 0; border-left: 1px solid #23334e; background: transparent; color: #8fb0d8; font-size: 11px; font-weight: 600; cursor: pointer; transition: background .16s ease, color .16s ease; }
+  .pagination-cell:first-child { border-left: 0; }
+  .pagination-cell:hover:not(:disabled):not(.is-active) { background: #122139; color: #dbeafe; }
+  .pagination-cell.is-active { color: #fff; background: #3b82f6; cursor: default; }
+  .pagination-cell.is-gap { color: #5e708b; cursor: default; }
+  .pagination-cell:disabled { cursor: not-allowed; opacity: .4; }
   .lead-name { display: grid; gap: 4px; padding: 0; border: 0; background: transparent; color: #dbeafe; text-align: left; cursor: pointer; }
   .lead-name:hover strong { color: #67e8f9; text-decoration: underline; }
   .lead-name small, .shared-panel td small { display: block; color: #71829c; font-size: 10px; margin-top: 3px; }
@@ -596,7 +601,7 @@
 .page-discovery-result p { margin: 7px 0 0; color: #9aabc2; font-size: 11px; line-height: 1.6; }
 
 /* ===== Filtros da Base de leads ===== */
-.lead-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.lead-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 14px; align-items: end; }
 .lead-filters .share-label { margin-top: 0; }
 .filter-select { width: 100%; appearance: none; -webkit-appearance: none; color: #e5ecf7; background-color: #0b1424; border: 1px solid #263754; border-radius: 8px; padding: 11px 34px 11px 12px; font-size: 12px; outline: none; cursor: pointer; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2393a3bd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>"); background-repeat: no-repeat; background-position: right 11px center; }
 .filter-select:focus { border-color: #8879e6; box-shadow: 0 0 0 3px rgba(136,121,230,.12); }

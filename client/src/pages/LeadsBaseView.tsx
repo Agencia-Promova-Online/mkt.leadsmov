@@ -39,6 +39,21 @@ type IntegrationRow = { id: string; name: string; url: string; active: boolean; 
 
 const PAGE_SIZE = 25;
 
+/** Itens da paginação numerada: páginas clicáveis e marcadores de reticências. */
+function buildPageItems(current: number, total: number): Array<number | "gap"> {
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
+  const pages = new Set<number>([1, 2, 3, total - 2, total - 1, total, current - 1, current, current + 1]);
+  const sorted = Array.from(pages).filter(page => page >= 1 && page <= total).sort((a, b) => a - b);
+  const items: Array<number | "gap"> = [];
+  let previous = 0;
+  for (const page of sorted) {
+    if (previous && page - previous > 1) items.push("gap");
+    items.push(page);
+    previous = page;
+  }
+  return items;
+}
+
 export default function LeadsBaseView() {
   const [, navigate] = useLocation();
   const { isAuthenticated, loading: authLoading } = useAuth();
@@ -47,17 +62,19 @@ export default function LeadsBaseView() {
   const [pageIndex, setPageIndex] = useState(1);
   const [filterPageId, setFilterPageId] = useState("");
   const [filterFormId, setFilterFormId] = useState("");
+  const [filterConversions, setFilterConversions] = useState("");
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [leadTotal, setLeadTotal] = useState(0);
   const [conversions, setConversions] = useState<ConversionRow[]>([]);
   const [pageNames, setPageNames] = useState<Record<string, string>>({});
   const [formNames, setFormNames] = useState<Record<string, string>>({});
   const [pairs, setPairs] = useState<FilterPair[]>([]);
+  const [conversionOptions, setConversionOptions] = useState<{ count: number; leads: number }[]>([]);
   const [integrations, setIntegrations] = useState<IntegrationRow[]>([]);
   const [resending, setResending] = useState<string | null>(null);
   const [leadsLoading, setLeadsLoading] = useState(false);
 
-  const loadLeads = useCallback(async (ws: string, page: number, pageFilter: string, formFilter: string) => {
+  const loadLeads = useCallback(async (ws: string, page: number, pageFilter: string, formFilter: string, conversionsFilter: string) => {
     setLeadsLoading(true);
     const from = (page - 1) * PAGE_SIZE;
     const to = from + PAGE_SIZE - 1;
@@ -69,7 +86,8 @@ export default function LeadsBaseView() {
       .eq("workspace_id", ws);
     if (pageFilter) leadQuery = leadQuery.eq("conversions.page_id", pageFilter);
     if (formFilter) leadQuery = leadQuery.eq("conversions.form_id", formFilter);
-    const [leadResult, pageResult, formResult, convResult, pairResult, integrationResult] = await Promise.all([
+    if (conversionsFilter) leadQuery = leadQuery.eq("conversions_count", Number(conversionsFilter));
+    const [leadResult, pageResult, formResult, convResult, pairResult, integrationResult, countResult] = await Promise.all([
       leadQuery.order("created_at", { ascending: false }).range(from, to),
       supabase.from("pages").select("page_id,name").eq("workspace_id", ws),
       supabase.from("forms").select("form_id,name").eq("workspace_id", ws),
@@ -80,6 +98,7 @@ export default function LeadsBaseView() {
         .order("converted_at", { ascending: false }),
       supabase.from("conversions").select("page_id,form_id").eq("workspace_id", ws),
       supabase.from("integrations").select("id,name,url,active,page_ids").eq("workspace_id", ws),
+      supabase.from("leads").select("conversions_count").eq("workspace_id", ws),
     ]);
     if (leadResult.error) {
       toast.error("Falha ao carregar leads", { description: leadResult.error.message });
@@ -102,6 +121,18 @@ export default function LeadsBaseView() {
       grouped.set(key, entry);
     }
     setPairs(Array.from(grouped.values()));
+    // Opções do filtro de conversões: apenas as quantidades existentes na base
+    // (ex.: se o lead com mais conversões tem 2, o seletor vai até 2x).
+    const conversionCounts = new Map<number, number>();
+    for (const row of (countResult.data ?? []) as Array<{ conversions_count: number | null }>) {
+      const value = row.conversions_count ?? 0;
+      conversionCounts.set(value, (conversionCounts.get(value) ?? 0) + 1);
+    }
+    setConversionOptions(
+      Array.from(conversionCounts.entries())
+        .map(([count, leads]) => ({ count, leads }))
+        .sort((a, b) => a.count - b.count),
+    );
     setLeadsLoading(false);
   }, []);
 
@@ -125,8 +156,8 @@ export default function LeadsBaseView() {
 
   useEffect(() => {
     if (!workspaceId) return;
-    void loadLeads(workspaceId, pageIndex, filterPageId, filterFormId);
-  }, [workspaceId, pageIndex, filterPageId, filterFormId, loadLeads]);
+    void loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions);
+  }, [workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, loadLeads]);
 
   // Opções do filtro de páginas: apenas páginas que têm leads; se um formulário
   // estiver selecionado, restringe às páginas que contêm esse formulário.
@@ -176,9 +207,15 @@ export default function LeadsBaseView() {
     }
   };
 
+  const handleConversionsChange = (value: string) => {
+    setFilterConversions(value);
+    setPageIndex(1);
+  };
+
   const resetFilters = () => {
     setFilterPageId("");
     setFilterFormId("");
+    setFilterConversions("");
     setPageIndex(1);
   };
 
@@ -237,7 +274,7 @@ export default function LeadsBaseView() {
   }, [leads, search]);
 
   const totalPages = Math.max(1, Math.ceil(leadTotal / PAGE_SIZE));
-  const filtersActive = Boolean(filterPageId || filterFormId);
+  const filtersActive = Boolean(filterPageId || filterFormId || filterConversions);
 
   if (authLoading) {
     return <section className="settings-page"><div className="settings-loading"><RefreshCw className="animate-spin" size={18} /> Validando acesso...</div></section>;
@@ -259,7 +296,7 @@ export default function LeadsBaseView() {
       <div className="share-list-header">
         <Users size={18} />
         <div><h3>Contatos recebidos</h3><p>{leadTotal} leads {filtersActive ? "no filtro" : "no total"} · página de {PAGE_SIZE} registros.</p></div>
-        {workspaceId && <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex, filterPageId, filterFormId)} disabled={leadsLoading}><RefreshCw size={14} /> Atualizar</button>}
+        {workspaceId && <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions)} disabled={leadsLoading}><RefreshCw size={14} /> Atualizar</button>}
       </div>
 
       <label className="share-label"><span>Buscar lead</span><div className="search-wrap"><Search size={15} /><input className="share-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Nome, e-mail ou telefone (na página atual)" /></div></label>
@@ -275,6 +312,12 @@ export default function LeadsBaseView() {
           <select className="filter-select" value={filterFormId} onChange={event => handleFormChange(event.target.value)}>
             <option value="">Todos os formulários</option>
             {formOptions.map(option => <option key={option.id} value={option.id}>{option.name} ({option.count})</option>)}
+          </select>
+        </label>
+        <label className="share-label"><span>Conversões</span>
+          <select className="filter-select" value={filterConversions} onChange={event => handleConversionsChange(event.target.value)}>
+            <option value="">Qualquer quantidade</option>
+            {conversionOptions.map(option => <option key={option.count} value={option.count}>{option.count}x ({option.leads})</option>)}
           </select>
         </label>
         <div className="filter-reset">
@@ -323,10 +366,13 @@ export default function LeadsBaseView() {
         </div>
         <div className="leads-pagination">
           <span>Página {pageIndex} de {totalPages} · {leadTotal} leads</span>
-          <div>
-            <button className="button-secondary small" disabled={pageIndex <= 1} onClick={() => setPageIndex(value => Math.max(1, value - 1))}>Anterior</button>
-            <button className="button-secondary small" disabled={pageIndex >= totalPages} onClick={() => setPageIndex(value => value + 1)}>Próxima</button>
-          </div>
+          <nav className="pagination-nav" aria-label="Paginação da base de leads">
+            <button className="pagination-cell" aria-label="Primeira página" disabled={pageIndex <= 1} onClick={() => setPageIndex(1)}>«</button>
+            {buildPageItems(pageIndex, totalPages).map((item, index) => item === "gap"
+              ? <span key={`gap-${index}`} className="pagination-cell is-gap">…</span>
+              : <button key={item} className={`pagination-cell${item === pageIndex ? " is-active" : ""}`} aria-current={item === pageIndex ? "page" : undefined} onClick={() => setPageIndex(item)}>{item}</button>)}
+            <button className="pagination-cell" aria-label="Última página" disabled={pageIndex >= totalPages} onClick={() => setPageIndex(totalPages)}>»</button>
+          </nav>
         </div>
       </> : <div className="share-empty"><Users size={25} /><p>{search ? "Nenhum lead corresponde à busca nesta página." : filtersActive ? "Nenhum lead encontrado para os filtros selecionados." : "Nenhum lead recebido ainda. Aguarde novos envios ou rode a reconciliação em Páginas conectadas."}</p></div>}
     </div>
