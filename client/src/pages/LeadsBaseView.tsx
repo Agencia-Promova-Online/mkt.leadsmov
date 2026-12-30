@@ -401,8 +401,8 @@ export default function LeadsBaseView() {
 
       {!workspaceId ? <div className="share-empty"><RefreshCw className="animate-spin" size={22} /><p>Preparando workspace...</p></div> : leadsLoading ? <p className="share-empty">Carregando base de leads…</p> : filteredLeads.length ? <>
         <div className="shared-table-wrap">
-          <table>
-            <thead><tr><th>Lead</th><th>Conversões</th><th>Última conversão</th><th>Detalhes</th></tr></thead>
+          <table className="pt-5">
+            <thead ><tr><th>Lead</th><th>Conversões</th><th>Última conversão</th><th>Detalhes</th></tr></thead>
             <tbody>
               {filteredLeads.map(lead => {
                 const leadConversions = conversionsByLead.get(lead.id) ?? [];
@@ -419,7 +419,7 @@ export default function LeadsBaseView() {
                     </button>
                   </td>
                   <td>{lead.conversions_count}</td>
-                  <td>{last ? new Date(last.converted_at ?? last.created_at).toLocaleString("pt-BR") : "—"}<small>{lastLabel || last?.campaign_name || ""}</small></td>
+                  <td>{last ? new Date(last.converted_at ?? last.created_at).toLocaleString("pt-BR") : "—"} <small>{lastLabel || last?.campaign_name || ""}</small></td>
                   <td>
                     <div className="lead-actions">
                       <button className="button-secondary small" onClick={() => openHistory(lead.id)}>Ver histórico</button>
