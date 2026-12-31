@@ -93,7 +93,8 @@
   .app-sidebar .nav-item > span, .app-sidebar .nav-label, .app-sidebar .brand-text, .app-sidebar .sidebar-user-text, .app-sidebar .connection-text, .app-sidebar .sidebar-version { opacity: 0; transition: opacity .16s ease; }
   .app-sidebar:hover .nav-item > span, .app-sidebar:hover .nav-label, .app-sidebar:hover .brand-text, .app-sidebar:hover .sidebar-user-text, .app-sidebar:hover .connection-text, .app-sidebar:hover .sidebar-version, .app-sidebar:focus-within .nav-item > span, .app-sidebar:focus-within .nav-label, .app-sidebar:focus-within .brand-text, .app-sidebar:focus-within .sidebar-user-text, .app-sidebar:focus-within .connection-text, .app-sidebar:focus-within .sidebar-version { opacity: 1; }
   .brand-lockup { display: flex; align-items: center; gap: 10px; position: relative; padding: 0 6px; }
-  .brand-mark { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: #0a0f1d; background: linear-gradient(135deg, #c4b5fd 0%, #67e8f9 100%); box-shadow: 0 0 24px rgba(103, 232, 249, .23); }
+  .brand-mark { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; box-shadow: 0 0 24px rgba(167, 139, 250, .3); }
+  .brand-mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .brand-name { font-family: "Space Grotesk", sans-serif; font-size: 15px; font-weight: 700; letter-spacing: -.03em; color: #fff; line-height: 1; }
   .brand-name span { color: #a78bfa; }
   .brand-subtitle { color: #66748c; font-size: 8px; letter-spacing: .16em; margin-top: 5px; font-weight: 700; }

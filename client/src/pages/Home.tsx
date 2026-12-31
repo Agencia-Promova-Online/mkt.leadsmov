@@ -63,6 +63,7 @@ import {
   YAxis,
 } from "recharts";
 import { toast } from "sonner";
+import { BRAND_LOGO_URL } from "@/lib/utils";
 
 type View = "overview" | "ads" | "recommendations" | "sharing" | "settings" | "leads" | "leads-base" | "leads-fields" | "webhooks" | "users";
 type Period = "last_7d" | "last_30d" | "last_90d" | "this_month" | "custom";
@@ -461,7 +462,7 @@ export default function Home() {
 
   return <div className="app-shell">
     <aside className={`app-sidebar ${mobileMenu ? "mobile-open" : ""}`}>
-      <div className="brand-lockup"><div className="brand-mark"><Zap size={18} fill="currentColor" /></div><div className="brand-text"><p className="brand-name">Leads<span>mov</span></p><p className="brand-subtitle">MARKETING</p></div><button className="mobile-close" onClick={() => setMobileMenu(false)}><X size={18} /></button></div>
+      <div className="brand-lockup"><div className="brand-mark"><img src={BRAND_LOGO_URL} alt="Leadsmov" /></div><div className="brand-text"><p className="brand-name">Leads<span>mov</span></p><p className="brand-subtitle">MARKETING</p></div><button className="mobile-close" onClick={() => setMobileMenu(false)}><X size={18} /></button></div>
       <div className="sidebar-rule" />
       <div className="sidebar-scroll">
       <p className="nav-label">Workspace</p>
