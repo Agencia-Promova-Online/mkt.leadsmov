@@ -454,7 +454,7 @@ export default function LeadsBaseView() {
       <div className="leads-toolbar">
         <div className="search-wrap leads-search"><Search size={15} /><input className="share-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Busca por nome, e-mail ou telefone (na página atual)" /></div>
        
-        <p className="leads-toolbar-count">Existem <strong>{leadTotal.toLocaleString("pt-BR")}</strong> {leadTotal === 1 ? "Lead" : "Leads"} {filtersActive ? "no filtro" : "na sua base"}  {workspaceId && <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, dateRange.from, dateRange.to)} disabled={leadsLoading}><RefreshCw size={14} /> Atualizar</button>}</p>
+        <p className="leads-toolbar-count">Existem <strong>{leadTotal.toLocaleString("pt-BR")}</strong> {leadTotal === 1 ? "Lead" : "Leads"} {filtersActive ? "no filtro" : "na sua base"}  {workspaceId && <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, dateRange.from, dateRange.to)} disabled={leadsLoading}><RefreshCw size={7} /> Atualizar</button>}</p>
       </div>
 
       <div className="lead-filters">
