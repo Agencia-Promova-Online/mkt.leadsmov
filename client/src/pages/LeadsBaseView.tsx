@@ -446,16 +446,14 @@ export default function LeadsBaseView() {
   return <section className="settings-page" id="leads-base">
     <div className="page-heading">
       <div>
-        <p className="section-eyebrow">Meta Leads Ads</p>
         <h2 className="page-title">Base de leads</h2>
-        <p className="section-detail">Todo contato recebido pelas Páginas conectadas, com o histórico de conversões de cada lead.</p>
       </div>
     </div>
 
     <div className="panel settings-card">
       <div className="share-list-header">
         <Users size={18} />
-        <div><h3>Contatos recebidos</h3><p>{leadTotal} leads {filtersActive ? "no filtro" : "no total"} · página de {PAGE_SIZE} registros.</p></div>
+        <div><h3>Existem </h3><p>{leadTotal} leads {filtersActive ? "no filtro" : "no total"}</p></div>
         {workspaceId && <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, dateRange.from, dateRange.to)} disabled={leadsLoading}><RefreshCw size={14} /> Atualizar</button>}
       </div>
 
