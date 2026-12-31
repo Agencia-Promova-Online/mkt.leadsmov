@@ -451,15 +451,10 @@ export default function LeadsBaseView() {
     </div>
 
     <div className="panel settings-card">
-      <div className="share-list-header">
-        <Users size={18} />
-        <div><h3>Contatos recebidos</h3></div>
-        {workspaceId && <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, dateRange.from, dateRange.to)} disabled={leadsLoading}><RefreshCw size={14} /> Atualizar</button>}
-      </div>
-
       <div className="leads-toolbar">
         <div className="search-wrap leads-search"><Search size={15} /><input className="share-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Busca por nome, e-mail ou telefone (na página atual)" /></div>
-        <p className="leads-toolbar-count">Existem <strong>{leadTotal.toLocaleString("pt-BR")}</strong> {leadTotal === 1 ? "Lead" : "Leads"} {filtersActive ? "no filtro" : "na sua base"}</p>
+       
+        <p className="leads-toolbar-count">Existem <strong>{leadTotal.toLocaleString("pt-BR")}</strong> {leadTotal === 1 ? "Lead" : "Leads"} {filtersActive ? "no filtro" : "na sua base"}  {workspaceId && <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, dateRange.from, dateRange.to)} disabled={leadsLoading}><RefreshCw size={14} /> Atualizar</button>}</p>
       </div>
 
       <div className="lead-filters">
