@@ -446,7 +446,7 @@ export default function LeadsBaseView() {
   return <section className="settings-page" id="leads-base">
     <div className="page-heading">
       <div>
-         <Users size={18} /><h2 className="page-title">Base de leads</h2>
+         <small><Users size={18} /><h2 className="page-title">Base de leads</h2></small>
       </div>
     </div>
 
@@ -454,7 +454,7 @@ export default function LeadsBaseView() {
       <div className="leads-toolbar">
         <div className="search-wrap leads-search"><Search size={15} /><input className="share-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Busca por nome, e-mail ou telefone (na página atual)" /></div>
        
-        <p className="leads-toolbar-count">Existem <strong>{leadTotal.toLocaleString("pt-BR")}</strong> {leadTotal === 1 ? "Lead" : "Leads"} {filtersActive ? "no filtro" : "na sua base"}  {workspaceId && <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, dateRange.from, dateRange.to)} disabled={leadsLoading}><RefreshCw size={7} /> Atualizar</button>}</p>
+        <p className="leads-toolbar-count">Existem <strong>{leadTotal.toLocaleString("pt-BR")}</strong> {leadTotal === 1 ? "Lead" : "Leads"} {filtersActive ? "no filtro" : "na sua base"}  {workspaceId && <button className="button-secondary small px-3 py-1 text-xs" onClick={() => loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, dateRange.from, dateRange.to)} disabled={leadsLoading}><RefreshCw size={10} /> Atualizar</button>}</p>
       </div>
 
       <div className="lead-filters">
