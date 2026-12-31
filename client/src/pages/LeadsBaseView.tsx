@@ -453,11 +453,14 @@ export default function LeadsBaseView() {
     <div className="panel settings-card">
       <div className="share-list-header">
         <Users size={18} />
-        <div><h3>Existem </h3><p>{leadTotal} leads {filtersActive ? "no filtro" : "no total"}</p></div>
+        <div><h3>Contatos recebidos</h3></div>
         {workspaceId && <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, dateRange.from, dateRange.to)} disabled={leadsLoading}><RefreshCw size={14} /> Atualizar</button>}
       </div>
 
-      <label className="share-label"><span>Buscar lead</span><div className="search-wrap"><Search size={15} /><input className="share-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Nome, e-mail ou telefone (na página atual)" /></div></label>
+      <div className="leads-toolbar">
+        <div className="search-wrap leads-search"><Search size={15} /><input className="share-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Busca por nome, e-mail ou telefone (na página atual)" /></div>
+        <p className="leads-toolbar-count">Existem <strong>{leadTotal.toLocaleString("pt-BR")}</strong> {leadTotal === 1 ? "Lead" : "Leads"} {filtersActive ? "no filtro" : "na sua base"}</p>
+      </div>
 
       <div className="lead-filters">
         <label className="share-label"><span>Página</span>

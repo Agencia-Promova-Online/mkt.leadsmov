@@ -610,6 +610,13 @@
 .filter-reset button { width: 100%; }
 @media (max-width: 760px) { .lead-filters { grid-template-columns: 1fr; } }
 
+/* Busca e total na mesma linha (base de leads): busca à esquerda, total à direita. */
+.leads-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; }
+.leads-toolbar .leads-search { flex: 1 1 300px; max-width: 520px; }
+.leads-toolbar-count { color: #95a2b8; font-size: 12px; white-space: nowrap; }
+.leads-toolbar-count strong { color: #eaf1fb; font-family: "Space Grotesk", sans-serif; font-size: 15px; }
+@media (max-width: 760px) { .leads-toolbar-count { white-space: normal; } }
+
 /* ===== Página independente: histórico do lead ===== */
 .lead-history-shell { min-height: 100vh; background: radial-gradient(1100px 500px at 12% -12%, rgba(124,58,237,.16), transparent 60%), radial-gradient(880px 440px at 102% 0%, rgba(56,189,248,.10), transparent 55%), #070b14; color: #edf3ff; }
 .lead-history-topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px 22px; border-bottom: 1px solid #17243a; background: rgba(7,11,20,.9); backdrop-filter: blur(12px); }
