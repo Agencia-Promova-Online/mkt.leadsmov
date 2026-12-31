@@ -446,7 +446,7 @@ export default function LeadsBaseView() {
   return <section className="settings-page" id="leads-base">
     <div className="page-heading">
       <div>
-         <small><Users size={18} /><h2 className="page-title">Base de leads</h2></small>
+         <h2 className="page-title">Base de leads</h2>
       </div>
     </div>
 
