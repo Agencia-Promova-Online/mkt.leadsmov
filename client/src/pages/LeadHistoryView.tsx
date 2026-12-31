@@ -240,7 +240,7 @@ export default function LeadHistoryView() {
   }
   if (notFound || !lead) {
     return <div className="lead-history-shell">
-      <header className="lead-history-topbar"><button className="lead-history-back" onClick={goBack}><ArrowLeft size={15} /> Voltar</button><span className="lead-history-brand"><Zap size={15} fill="currentColor" /> command<span>center</span></span></header>
+      <header className="lead-history-topbar"><button className="lead-history-back" onClick={goBack}><ArrowLeft size={15} /> Voltar</button><span className="lead-history-brand"><Zap size={15} fill="currentColor" /> Leads<span>mov</span></span></header>
       <div className="lead-history-content"><div className="lead-history-empty"><User size={30} /><h3>Lead não encontrado</h3><p>Este lead não existe ou não pertence ao seu workspace.</p><button className="button-secondary" onClick={goBack}><ArrowLeft size={14} /> Voltar para a base</button></div></div>
     </div>;
   }
@@ -251,7 +251,7 @@ export default function LeadHistoryView() {
   return <div className="lead-history-shell">
     <header className="lead-history-topbar">
       <button className="lead-history-back" onClick={goBack}><ArrowLeft size={15} /> Voltar</button>
-      <span className="lead-history-brand"><Zap size={15} fill="currentColor" /> command<span>center</span></span>
+      <span className="lead-history-brand"><Zap size={15} fill="currentColor" /> Leads<span>mov</span></span>
     </header>
 
     <main className="lead-history-content">
