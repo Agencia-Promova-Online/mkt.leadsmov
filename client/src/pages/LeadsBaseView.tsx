@@ -54,6 +54,66 @@ function buildPageItems(current: number, total: number): Array<number | "gap"> {
   return items;
 }
 
+/** Início do dia (00:00:00.000) no fuso local. */
+function startOfDay(date: Date): Date {
+  const copy = new Date(date);
+  copy.setHours(0, 0, 0, 0);
+  return copy;
+}
+
+/** Fim do dia (23:59:59.999) no fuso local. */
+function endOfDay(date: Date): Date {
+  const copy = new Date(date);
+  copy.setHours(23, 59, 59, 999);
+  return copy;
+}
+
+/**
+ * Converte o preset do filtro de período em um intervalo ISO [from, to].
+ * Datas "YYYY-MM-DD" do modo personalizado usam o fuso local do navegador.
+ */
+function resolveDateRange(preset: string, from: string, to: string): { from: string | null; to: string | null } {
+  if (!preset) return { from: null, to: null };
+  if (preset === "custom") {
+    const start = from ? startOfDay(new Date(`${from}T00:00:00`)) : null;
+    const end = to ? endOfDay(new Date(`${to}T00:00:00`)) : null;
+    return { from: start ? start.toISOString() : null, to: end ? end.toISOString() : null };
+  }
+  const today = startOfDay(new Date());
+  const end = endOfDay(new Date());
+  switch (preset) {
+    case "today":
+      return { from: today.toISOString(), to: end.toISOString() };
+    case "yesterday": {
+      const day = new Date(today);
+      day.setDate(day.getDate() - 1);
+      return { from: day.toISOString(), to: endOfDay(day).toISOString() };
+    }
+    case "week": {
+      // Semana começando no domingo (convenção do calendário pt-BR).
+      const day = new Date(today);
+      day.setDate(day.getDate() - day.getDay());
+      return { from: day.toISOString(), to: end.toISOString() };
+    }
+    case "month": {
+      const day = new Date(today.getFullYear(), today.getMonth(), 1);
+      return { from: day.toISOString(), to: end.toISOString() };
+    }
+    case "7d": {
+      const day = new Date(today);
+      day.setDate(day.getDate() - 6);
+      return { from: day.toISOString(), to: end.toISOString() };
+    }
+    case "30d": {
+      const day = new Date(today);
+      day.setDate(day.getDate() - 29);
+      return { from: day.toISOString(), to: end.toISOString() };
+    }
+    default:
+      return { from: null, to: null };
+  }
+}
+
 /** Limite de linhas por requisição do PostgREST (supabase/config.toml → max_rows). */
 const FETCH_PAGE = 1000;
 
@@ -83,12 +143,15 @@ type LeadsBaseState = {
   filterPageId: string;
   filterFormId: string;
   filterConversions: string;
+  filterDatePreset: string;
+  filterDateFrom: string;
+  filterDateTo: string;
 };
 
 const STATE_KEY = "leads-base:state";
 
 function readPersistedState(): LeadsBaseState {
-  const fallback: LeadsBaseState = { search: "", pageIndex: 1, filterPageId: "", filterFormId: "", filterConversions: "" };
+  const fallback: LeadsBaseState = { search: "", pageIndex: 1, filterPageId: "", filterFormId: "", filterConversions: "", filterDatePreset: "", filterDateFrom: "", filterDateTo: "" };
   try {
     const raw = window.sessionStorage.getItem(STATE_KEY);
     if (!raw) return fallback;
@@ -100,6 +163,9 @@ function readPersistedState(): LeadsBaseState {
       filterPageId: typeof parsed.filterPageId === "string" ? parsed.filterPageId : "",
       filterFormId: typeof parsed.filterFormId === "string" ? parsed.filterFormId : "",
       filterConversions: typeof parsed.filterConversions === "string" ? parsed.filterConversions : "",
+      filterDatePreset: typeof parsed.filterDatePreset === "string" ? parsed.filterDatePreset : "",
+      filterDateFrom: typeof parsed.filterDateFrom === "string" ? parsed.filterDateFrom : "",
+      filterDateTo: typeof parsed.filterDateTo === "string" ? parsed.filterDateTo : "",
     };
   } catch {
     return fallback;
@@ -116,6 +182,9 @@ export default function LeadsBaseView() {
   const [filterPageId, setFilterPageId] = useState(persisted.filterPageId);
   const [filterFormId, setFilterFormId] = useState(persisted.filterFormId);
   const [filterConversions, setFilterConversions] = useState(persisted.filterConversions);
+  const [filterDatePreset, setFilterDatePreset] = useState(persisted.filterDatePreset);
+  const [filterDateFrom, setFilterDateFrom] = useState(persisted.filterDateFrom);
+  const [filterDateTo, setFilterDateTo] = useState(persisted.filterDateTo);
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [leadTotal, setLeadTotal] = useState(0);
   const [conversions, setConversions] = useState<ConversionRow[]>([]);
@@ -127,7 +196,7 @@ export default function LeadsBaseView() {
   const [resending, setResending] = useState<string | null>(null);
   const [leadsLoading, setLeadsLoading] = useState(false);
 
-  const loadLeads = useCallback(async (ws: string, page: number, pageFilter: string, formFilter: string, conversionsFilter: string) => {
+  const loadLeads = useCallback(async (ws: string, page: number, pageFilter: string, formFilter: string, conversionsFilter: string, dateFrom: string | null, dateTo: string | null) => {
     setLeadsLoading(true);
     const from = (page - 1) * PAGE_SIZE;
     const to = from + PAGE_SIZE - 1;
@@ -140,6 +209,8 @@ export default function LeadsBaseView() {
     if (pageFilter) leadQuery = leadQuery.eq("conversions.page_id", pageFilter);
     if (formFilter) leadQuery = leadQuery.eq("conversions.form_id", formFilter);
     if (conversionsFilter) leadQuery = leadQuery.eq("conversions_count", Number(conversionsFilter));
+    if (dateFrom) leadQuery = leadQuery.gte("last_conversion_at", dateFrom);
+    if (dateTo) leadQuery = leadQuery.lte("last_conversion_at", dateTo);
     const [leadResult, pageResult, formResult, pairResult, integrationResult, countResult] = await Promise.all([
       // Ordena pela última conversão (created_at é só o cadastro do lead, que na
       // importação em lote fica igual para todo mundo).
@@ -219,19 +290,21 @@ export default function LeadsBaseView() {
     };
   }, [isAuthenticated]);
 
+  const dateRange = useMemo(() => resolveDateRange(filterDatePreset, filterDateFrom, filterDateTo), [filterDatePreset, filterDateFrom, filterDateTo]);
+
   useEffect(() => {
     if (!workspaceId) return;
-    void loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions);
-  }, [workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, loadLeads]);
+    void loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, dateRange.from, dateRange.to);
+  }, [workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, dateRange, loadLeads]);
 
   // Mantém filtros, busca e página ao sair da tela (ex.: abrir um histórico).
   useEffect(() => {
     try {
-      window.sessionStorage.setItem(STATE_KEY, JSON.stringify({ search, pageIndex, filterPageId, filterFormId, filterConversions }));
+      window.sessionStorage.setItem(STATE_KEY, JSON.stringify({ search, pageIndex, filterPageId, filterFormId, filterConversions, filterDatePreset, filterDateFrom, filterDateTo }));
     } catch {
       /* sessionStorage indisponível: segue sem persistir */
     }
-  }, [search, pageIndex, filterPageId, filterFormId, filterConversions]);
+  }, [search, pageIndex, filterPageId, filterFormId, filterConversions, filterDatePreset, filterDateFrom, filterDateTo]);
 
   // Opções do filtro de páginas: apenas páginas que têm leads; se um formulário
   // estiver selecionado, restringe às páginas que contêm esse formulário.
@@ -286,10 +359,23 @@ export default function LeadsBaseView() {
     setPageIndex(1);
   };
 
+  const handleDatePresetChange = (value: string) => {
+    setFilterDatePreset(value);
+    setPageIndex(1);
+    // Presets já resolvem o intervalo; as datas só valem no modo personalizado.
+    if (value !== "custom") {
+      setFilterDateFrom("");
+      setFilterDateTo("");
+    }
+  };
+
   const resetFilters = () => {
     setFilterPageId("");
     setFilterFormId("");
     setFilterConversions("");
+    setFilterDatePreset("");
+    setFilterDateFrom("");
+    setFilterDateTo("");
     setPageIndex(1);
   };
 
@@ -348,7 +434,7 @@ export default function LeadsBaseView() {
   }, [leads, search]);
 
   const totalPages = Math.max(1, Math.ceil(leadTotal / PAGE_SIZE));
-  const filtersActive = Boolean(filterPageId || filterFormId || filterConversions);
+  const filtersActive = Boolean(filterPageId || filterFormId || filterConversions || filterDatePreset);
 
   if (authLoading) {
     return <section className="settings-page"><div className="settings-loading"><RefreshCw className="animate-spin" size={18} /> Validando acesso...</div></section>;
@@ -370,7 +456,7 @@ export default function LeadsBaseView() {
       <div className="share-list-header">
         <Users size={18} />
         <div><h3>Contatos recebidos</h3><p>{leadTotal} leads {filtersActive ? "no filtro" : "no total"} · página de {PAGE_SIZE} registros.</p></div>
-        {workspaceId && <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions)} disabled={leadsLoading}><RefreshCw size={14} /> Atualizar</button>}
+        {workspaceId && <button className="button-secondary small" onClick={() => loadLeads(workspaceId, pageIndex, filterPageId, filterFormId, filterConversions, dateRange.from, dateRange.to)} disabled={leadsLoading}><RefreshCw size={14} /> Atualizar</button>}
       </div>
 
       <label className="share-label"><span>Buscar lead</span><div className="search-wrap"><Search size={15} /><input className="share-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Nome, e-mail ou telefone (na página atual)" /></div></label>
@@ -394,6 +480,26 @@ export default function LeadsBaseView() {
             {conversionOptions.map(option => <option key={option.count} value={option.count}>{option.count}x ({option.leads})</option>)}
           </select>
         </label>
+        <label className="share-label"><span>Período</span>
+          <select className="filter-select" value={filterDatePreset} onChange={event => handleDatePresetChange(event.target.value)}>
+            <option value="">Qualquer data</option>
+            <option value="today">Hoje</option>
+            <option value="yesterday">Ontem</option>
+            <option value="week">Esta semana</option>
+            <option value="month">Este mês</option>
+            <option value="7d">Últimos 7 dias</option>
+            <option value="30d">Últimos 30 dias</option>
+            <option value="custom">Intervalo personalizado</option>
+          </select>
+        </label>
+        {filterDatePreset === "custom" && <>
+          <label className="share-label"><span>De</span>
+            <input type="date" className="filter-select" value={filterDateFrom} onChange={event => { setFilterDateFrom(event.target.value); setPageIndex(1); }} />
+          </label>
+          <label className="share-label"><span>Até</span>
+            <input type="date" className="filter-select" value={filterDateTo} onChange={event => { setFilterDateTo(event.target.value); setPageIndex(1); }} />
+          </label>
+        </>}
         <div className="filter-reset">
           <button className="button-secondary small" onClick={resetFilters} disabled={!filtersActive}>Limpar filtros</button>
         </div>
